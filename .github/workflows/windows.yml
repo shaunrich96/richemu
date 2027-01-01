@@ -41,7 +41,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/native/win-x64
-          key: ${{ matrix.name }}-${{ hashFiles('native/**') }}-${{ hashFiles('.gitmodules') }}
+          key: ${{ matrix.name }}-${{ hashFiles(format('native/{0}/**', matrix.name), 'native/include/**', 'native/build.py', format('native/patches/{0}*', matrix.name)) }}-${{ hashFiles('.gitmodules') }}
       - uses: actions/cache@v4
         if: steps.cache.outputs.cache-hit != 'true'
         with:

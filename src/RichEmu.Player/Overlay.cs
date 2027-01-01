@@ -8,8 +8,8 @@ public sealed record Toast(string Title, string Text, string? PicturePath, TimeS
 /// <summary>Draws the pause menu, prompts and pop-ups over the game.</summary>
 public sealed class Overlay : IDisposable
 {
-    private static readonly SKColor Ink = new(0xF4, 0xF1, 0xEA), Muted = new(0xA9, 0xA4, 0x9C), Accent = new(0xFF, 0xB0, 0x3A),
-        Night = new(0x12, 0x13, 0x1A), Panel = new(0x1E, 0x20, 0x2B, 0xF0);
+    private static readonly SKColor Ink = SKColors.White, Muted = new(0x9D, 0xA8, 0x9C), Accent = new(Logo.Color),
+        Night = SKColors.Black, Panel = new(0x00, 0x00, 0x00, 0xF4);
     private readonly SKTypeface _regular = SKTypeface.FromFamilyName("Segoe UI") ?? SKTypeface.Default;
     private readonly SKTypeface _bold = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold) ?? SKTypeface.Default;
     private readonly Dictionary<string, SKImage?> _pictures = [];
@@ -21,7 +21,7 @@ public sealed class Overlay : IDisposable
     public int RowBytes => _bitmap.RowBytes;
 
     /// <summary>Redraws everything. Call only when something changed.</summary>
-    public void Draw(int screenWidth, int screenHeight, string gameTitle, MenuPage? page, string? prompt, string? promptDetail,
+    public void Draw(int screenWidth, int screenHeight, string? gameTitle, MenuPage? page, string? prompt, string? promptDetail,
         IReadOnlyList<Toast> toasts, IReadOnlyList<PadInput> pressed)
     {
         // Text stays sharp at 1080p; anything above that is scaled up by the graphics card.
@@ -41,7 +41,7 @@ public sealed class Overlay : IDisposable
         canvas.Flush();
     }
 
-    private void DrawMenu(SKCanvas canvas, int width, int height, float u, string gameTitle, MenuPage page, IReadOnlyList<PadInput> pressed)
+    private void DrawMenu(SKCanvas canvas, int width, int height, float u, string? gameTitle, MenuPage page, IReadOnlyList<PadInput> pressed)
     {
         // Dark on the left where the text is, clearing to the right so the paused game stays visible.
         using (var shade = new SKPaint())
@@ -51,7 +51,8 @@ public sealed class Overlay : IDisposable
             canvas.DrawRect(0, 0, width, height, shade);
         }
         float left = 72 * u, right = Math.Min(width - 48 * u, 800 * u);
-        Text(canvas, gameTitle, left, 72 * u, 18 * u, Muted, _regular, right - left);
+        if (gameTitle is null) DrawLogo(canvas, left, 24 * u, Math.Max(1, MathF.Round(2 * u)));
+        else Text(canvas, gameTitle, left, 72 * u, 18 * u, Muted, _regular, right - left);
         Text(canvas, page.Title, left, 114 * u, 38 * u, Ink, _bold, right - left);
 
         bool tall = page.Items.Any(i => i.Detail is not null);
@@ -95,6 +96,16 @@ public sealed class Overlay : IDisposable
         Text(canvas, page.Hint ?? "A Select     B Back", left, height - 32 * u, 16 * u, Muted, _regular, width - left);
     }
 
+    private static void DrawLogo(SKCanvas canvas, float x, float y, float unit)
+    {
+        using var shape = new SKPath();
+        foreach (var bar in Logo.Bars) shape.AddRect(SKRect.Create(x + bar.X * unit, y + bar.Y * unit, bar.Width * unit, bar.Height * unit));
+        using var glow = new SKPaint { Color = Accent.WithAlpha(0xA0), MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3 * unit) };
+        canvas.DrawPath(shape, glow);
+        using var paint = new SKPaint { Color = Accent };
+        canvas.DrawPath(shape, paint);
+    }
+
     private void DrawPrompt(SKCanvas canvas, int width, int height, float u, string prompt, string? detail)
     {
         using var shade = new SKPaint { Color = Night.WithAlpha(0xD0) };
@@ -103,8 +114,16 @@ public sealed class Overlay : IDisposable
         var box = new SKRect((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2);
         using var paint = new SKPaint { Color = Panel.WithAlpha(0xFF), IsAntialias = true };
         canvas.DrawRoundRect(box, 14 * u, 14 * u, paint);
+        Outline(canvas, box, 14 * u, u);
         Centered(canvas, prompt, box.MidX, box.Top + 78 * u, 28 * u, Ink, _bold, w - 40 * u);
         if (detail is not null) Centered(canvas, detail, box.MidX, box.Top + 120 * u, 18 * u, Muted, _regular, w - 40 * u);
+    }
+
+    /// <summary>Black on black needs an edge.</summary>
+    private static void Outline(SKCanvas canvas, SKRect box, float corner, float u)
+    {
+        using var edge = new SKPaint { Color = Accent, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = Math.Max(1, 1.5f * u) };
+        canvas.DrawRoundRect(box, corner, corner, edge);
     }
 
     private void DrawToasts(SKCanvas canvas, int width, float u, IReadOnlyList<Toast> toasts)
@@ -114,6 +133,7 @@ public sealed class Overlay : IDisposable
         {
             var box = new SKRect(width - w - 28 * u, y, width - 28 * u, y + h);
             using (var paint = new SKPaint { Color = Panel, IsAntialias = true }) canvas.DrawRoundRect(box, 12 * u, 12 * u, paint);
+            Outline(canvas, box, 12 * u, u);
             float x = box.Left + 18 * u;
             if (Picture(toast.PicturePath) is { } picture)
             {

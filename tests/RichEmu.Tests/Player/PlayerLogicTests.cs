@@ -96,6 +96,15 @@ public class PlayerLogicTests
     }
 
     [Fact]
+    public void Logo_is_made_of_clean_bars()
+    {
+        Assert.InRange(Logo.Width, 70, 100);
+        Assert.Equal(18, Logo.Height);
+        Assert.All(Logo.Bars, b => Assert.True(b.X >= 0 && b.Width > 0 && b.X + b.Width <= Logo.Width && b.Y + b.Height <= Logo.Height));
+        Assert.Equal(0xFF39FF14, Logo.Color);
+    }
+
+    [Fact]
     public void Settings_survive_a_restart_and_a_damaged_file()
     {
         using var folder = new TempFolder();

@@ -14,7 +14,9 @@ public sealed class LibraryApp : Application
 
     public override void Initialize()
     {
-        Styles.Add(new FluentTheme());
+        var fluent = new FluentTheme();
+        fluent.Palettes[ThemeVariant.Dark] = new ColorPaletteResources { Accent = Look.Accent, RegionColor = Look.Room };
+        Styles.Add(fluent);
         Styles.Add(new Style(s => s.OfType<Window>()) { Setters = { new Setter(Window.FontFamilyProperty, Condensed), new Setter(Window.FontSizeProperty, 17.0) } });
         void Flat(string name, Thickness padding, double corner)
         {
@@ -27,7 +29,8 @@ public sealed class LibraryApp : Application
                 },
             });
         }
-        Flat("tile", new Thickness(8), 6);
+        Flat("tile", new Thickness(5), 6);
+        Styles.Add(new Style(s => s.OfType<Button>().Class("tile")) { Setters = { new Setter(Button.BorderThicknessProperty, new Thickness(3)), new Setter(Button.BorderBrushProperty, Brushes.Transparent) } });
         Flat("rail", new Thickness(20, 9), 0);
         Flat("plain", new Thickness(16, 10), 4);
         Flat("play", new Thickness(16, 14), 4);

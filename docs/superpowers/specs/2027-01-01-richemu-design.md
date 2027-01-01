@@ -91,5 +91,8 @@ C# on .NET 10 (long-term support), Avalonia for the library, SDL3 for the player
 ## What can't be checked from this Mac
 The Windows build running, the real 8BitDo, the .lnk files and DPAPI. These go on a short checklist for the user's PC and are reported as unverified until then.
 
+## Look
+True black everywhere, for OLED screens. The RichEMU name is set in Delta Corps Priest in neon green (#39FF14), and the same green marks whatever is selected. Game art supplies the rest of the color.
+
 ## Left to the builder
 Screen layout and styling, and internal file layout.

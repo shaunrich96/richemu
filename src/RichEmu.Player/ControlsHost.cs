@@ -52,7 +52,7 @@ public static unsafe class ControlsHost
 
                 int width, height;
                 SDL_GetWindowSizeInPixels(window, &width, &height);
-                overlay.Draw(width, height, "RichEMU", menu.Page, controls.Waiting ? controls.Prompt : null, "Wait five seconds to cancel",
+                overlay.Draw(width, height, null, menu.Page, controls.Waiting ? controls.Prompt : null, "Wait five seconds to cancel",
                     toasts, [.. all.SelectMany(p => p.Pressed()).Distinct()]);
                 if (size != (overlay.Width, overlay.Height))
                 {
@@ -62,7 +62,7 @@ public static unsafe class ControlsHost
                     size = (overlay.Width, overlay.Height);
                 }
                 SDL_UpdateTexture(texture, null, overlay.Pixels, overlay.RowBytes);
-                SDL_SetRenderDrawColor(renderer, 0x2C, 0x4A, 0x52, 255);
+                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
                 SDL_RenderClear(renderer);
                 SDL_RenderTexture(renderer, texture, null, null);
                 if (script?.Shot is { } file) PlayerHost.SaveScreen(renderer, file);

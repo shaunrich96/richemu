@@ -49,7 +49,6 @@ public sealed partial class LibraryWindow : Window
     private SystemId? _system;
     private Game? _selected;
     private int _columns = 1;
-    private ConsoleTheme _theme = ConsoleTheme.For(null);
     private bool _playing, _fetching;
     private IInputElement? _focusBeforeOverlay;
 
@@ -74,19 +73,19 @@ public sealed partial class LibraryWindow : Window
             _rows.Styles.Add(new Style(s => s.OfType<ListBoxItem>().Class(state).Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>())
                 { Setters = { new Setter(Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, Brushes.Transparent) } });
         ScrollViewer.SetHorizontalScrollBarVisibility(_rows, ScrollBarVisibility.Disabled);
-        _rows.SizeChanged += (_, e) => { int columns = Columns(e.NewSize.Width); if (columns != _columns) { _columns = columns; FillRows(); } };
+        _rows.SizeChanged += (_, e) => { _search.Width = e.NewSize.Width < 560 ? 170 : 260; int columns = Columns(e.NewSize.Width); if (columns != _columns) { _columns = columns; FillRows(); } };
         _search.PlaceholderText = "Search";
         _search.TextChanged += (_, _) => Refresh();
         Avalonia.Automation.AutomationProperties.SetName(_search, "Search your games");
 
-        var top = new DockPanel { Margin = new Thickness(26, 22, 24, 10), LastChildFill = true };
-        DockPanel.SetDock(_search, Dock.Right);
-        top.Children.Add(_search);
+        // The name and status give way first when the window is narrow; the search box never covers them.
+        _heading.TextTrimming = TextTrimming.CharacterEllipsis;
         _status.Margin = new Thickness(18, 10, 18, 0);
-        top.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { _heading, _status } });
+        var top = new Grid { Margin = new Thickness(26, 22, 24, 10), ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { _heading, _status, _search } };
+        Grid.SetColumn(_status, 1); Grid.SetColumn(_search, 2);
         DockPanel.SetDock(top, Dock.Top);
         var center = new DockPanel { Children = { top, _middle } };
-        var railHost = new ScrollViewer { Content = _rail, Width = 216 };
+        var railHost = new ScrollViewer { Content = _rail, Width = 224 };
         var side = new ScrollViewer { Content = _details, Width = 350 };
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         Grid.SetColumn(center, 1); Grid.SetColumn(side, 2);
@@ -145,11 +144,10 @@ public sealed partial class LibraryWindow : Window
 
     private void ApplyTheme()
     {
-        _theme = ConsoleTheme.For(_shelf == Shelf.All ? _system : null);
-        RequestedThemeVariant = _theme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        Background = Brush(_theme.Room);
-        Foreground = Brush(_theme.Ink);
-        _status.Foreground = Brush(_theme.Soft);
+        RequestedThemeVariant = ThemeVariant.Dark;
+        Background = Brush(Look.Room);
+        Foreground = Brush(Look.Ink);
+        _status.Foreground = Brush(Look.Soft);
         Styles.Clear();
         void Rule(Func<Selector?, Selector> selector, params (AvaloniaProperty Property, object Value)[] values)
         {
@@ -160,30 +158,32 @@ public sealed partial class LibraryWindow : Window
         void Presenter(string name, string state, Color background, Color ink) => Rule(
             s => s.OfType<Button>().Class(name).Class(state).Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>(),
             (Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, Brush(background)), (Avalonia.Controls.Presenters.ContentPresenter.ForegroundProperty, Brush(ink)));
-        var hover = Color.FromArgb(0x24, _theme.Ink.R, _theme.Ink.G, _theme.Ink.B);
-        var railInk = Color.FromUInt32(0xFFF4F4F1);
+        var hover = Color.FromArgb(0x24, Look.Ink.R, Look.Ink.G, Look.Ink.B);
         foreach (string name in new[] { "tile", "plain" })
         {
-            Rule(s => s.OfType<Button>().Class(name), (ForegroundProperty, Brush(_theme.Ink)));
-            Presenter(name, ":pointerover", hover, _theme.Ink);
-            Presenter(name, ":focus", _theme.Accent, _theme.OnAccent);
+            Rule(s => s.OfType<Button>().Class(name), (ForegroundProperty, Brush(Look.Ink)));
+            Presenter(name, ":pointerover", hover, Look.Ink);
+            if (name != "tile") Presenter(name, ":focus", Look.Accent, Look.OnAccent);
         }
-        Presenter("tile", "selected", hover, _theme.Ink);
-        Presenter("tile", ":focus", _theme.Accent, _theme.OnAccent);
-        Rule(s => s.OfType<Button>().Class("rail"), (ForegroundProperty, Brush(railInk, 0.78)));
-        Presenter("rail", ":pointerover", Color.FromArgb(0x1E, 255, 255, 255), railInk);
-        Presenter("rail", "current", _theme.Room, _theme.Ink);
-        Presenter("rail", ":focus", _theme.Accent, _theme.OnAccent);
-        Rule(s => s.OfType<Button>().Class("play"), (BackgroundProperty, Brush(_theme.Accent)), (ForegroundProperty, Brush(_theme.OnAccent)));
-        Presenter("play", ":pointerover", _theme.Accent, _theme.OnAccent);
-        Presenter("play", ":focus", _theme.Ink, _theme.Room);
-        ((ScrollViewer)_rail.Parent!).Background = Brush(_theme.Rail);
+        Presenter("tile", "selected", hover, Look.Ink);
+        // A glowing edge, so the artwork itself stays the brightest thing in the tile.
+        Presenter("tile", ":focus", Look.Room, Look.Accent);
+        Rule(s => s.OfType<Button>().Class("tile").Class(":focus").Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>(),
+            (Avalonia.Controls.Presenters.ContentPresenter.BorderBrushProperty, Brush(Look.Accent)),
+            (EffectProperty, new DropShadowEffect { Color = Look.Accent, OffsetX = 0, OffsetY = 0, BlurRadius = 18, Opacity = 0.55 }));
+        Rule(s => s.OfType<Button>().Class("rail"), (ForegroundProperty, Brush(Look.Ink, 0.72)));
+        Presenter("rail", ":pointerover", Color.FromArgb(0x1E, 255, 255, 255), Look.Ink);
+        Presenter("rail", "current", Look.Raised, Look.Accent);
+        Presenter("rail", ":focus", Look.Accent, Look.OnAccent);
+        Rule(s => s.OfType<Button>().Class("play"), (BackgroundProperty, Brush(Look.Accent)), (ForegroundProperty, Brush(Look.OnAccent)));
+        Presenter("play", ":pointerover", Look.Accent, Look.OnAccent);
+        Presenter("play", ":focus", Look.Ink, Look.OnAccent);
     }
 
     private void BuildRail()
     {
         _rail.Children.Clear();
-        _rail.Children.Add(new TextBlock { Text = "RichEMU", FontSize = 30, FontWeight = FontWeight.Bold, Foreground = Brushes.White, Margin = new Thickness(20, 24, 0, 22) });
+        _rail.Children.Add(new LogoView(2) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(20, 30, 0, 30) });
         void Entry(string name, int count, bool current, Action choose)
         {
             var text = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { new TextBlock { Text = name, FontSize = 21 } } };
@@ -267,7 +267,7 @@ public sealed partial class LibraryWindow : Window
     {
         if (_selected is not { } game) { _details.Content = null; return; }
         var panel = new StackPanel { Spacing = 12, Margin = new Thickness(18, 26, 26, 30) };
-        TextBlock Text(string text, double size, bool soft = false) => new() { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap, LineHeight = size * 1.35, Foreground = Brush(soft ? _theme.Soft : _theme.Ink) };
+        TextBlock Text(string text, double size, bool soft = false) => new() { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap, LineHeight = size * 1.35, Foreground = Brush(soft ? Look.Soft : Look.Ink) };
 
         if (_metadata.BestArt(game.Id) is { } path)
         {

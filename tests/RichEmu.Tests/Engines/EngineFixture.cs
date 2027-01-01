@@ -23,7 +23,11 @@ public sealed class TempFolder : IDisposable
         System.IO.File.WriteAllBytes(path, content);
         return path;
     }
-    public void Dispose() => Directory.Delete(Path, recursive: true);
+    public void Dispose()
+    {
+        // PPSSPP keeps a rejected disc open until the process ends, which stops Windows deleting it.
+        try { Directory.Delete(Path, recursive: true); } catch (IOException) when (OperatingSystem.IsWindows()) { }
+    }
 }
 
 public static class Engine

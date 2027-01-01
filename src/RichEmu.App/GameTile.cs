@@ -44,14 +44,14 @@ public sealed class GameTile : Button
 
     public static Border Label(Game game, double width, double height)
     {
-        var theme = ConsoleTheme.For(game.System);
+        var (back, ink) = Look.Cartridge(game.System);
         return new Border
         {
-            Width = width, Height = height, Background = new SolidColorBrush(theme.Accent), CornerRadius = new CornerRadius(3), Padding = new Thickness(12),
+            Width = width, Height = height, Background = new SolidColorBrush(back), CornerRadius = new CornerRadius(3), Padding = new Thickness(12),
             Child = new TextBlock
             {
                 Text = game.Title, FontSize = 22, LineHeight = 24, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, MaxLines = 5, TextTrimming = TextTrimming.CharacterEllipsis,
-                Foreground = new SolidColorBrush(theme.OnAccent), VerticalAlignment = VerticalAlignment.Bottom,
+                Foreground = new SolidColorBrush(ink), VerticalAlignment = VerticalAlignment.Bottom,
             },
         };
     }

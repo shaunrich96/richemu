@@ -13,3 +13,4 @@ offer them its complete source code.
 | Avalonia, SkiaSharp, SDL3-CS, .NET, Microsoft.Data.Sqlite | MIT |
 | SDL 3 | zlib |
 | Roboto Condensed | Apache 2.0 |
+| RichEMU logo lettering | "Delta Corps Priest 1" FIGfont by CoSMiC cHiLD |

@@ -27,10 +27,10 @@ public sealed partial class LibraryWindow
         panel.Children.Add(new TextBlock { Text = title, FontSize = 32, FontWeight = FontWeight.Bold });
         panel.Children.AddRange(content);
         _overlay.Children.Clear();
-        _overlay.Children.Add(new Border { Background = new SolidColorBrush(Colors.Black, 0.55) });
+        _overlay.Children.Add(new Border { Background = new SolidColorBrush(Colors.Black, 0.72) });
         _overlay.Children.Add(new Border
         {
-            Width = 560, HorizontalAlignment = HorizontalAlignment.Right, Background = Brush(_theme.Room),
+            Width = 560, HorizontalAlignment = HorizontalAlignment.Right, Background = Brush(Look.Room), BorderBrush = Brush(Look.Line), BorderThickness = new Thickness(1, 0, 0, 0),
             Child = new ScrollViewer { Content = panel },
         });
         KeyboardNavigation.SetTabNavigation(_overlay, KeyboardNavigationMode.Cycle);
@@ -45,7 +45,7 @@ public sealed partial class LibraryWindow
         if (_focusBeforeOverlay is Visual { IsEffectivelyVisible: true } && _focusBeforeOverlay is not GameTile) _focusBeforeOverlay.Focus(NavigationMethod.Directional); else FocusSelected();
     }
 
-    private TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 16, LineHeight = 22, Foreground = Brush(_theme.Soft) };
+    private TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 16, LineHeight = 22, Foreground = Brush(Look.Soft) };
     private static TextBlock Head(string text) => new() { Text = text, FontSize = 22, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 14, 0, 0) };
 
     private static Control Field(string label, Control input)
