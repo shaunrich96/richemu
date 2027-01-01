@@ -56,6 +56,7 @@ public sealed partial class LibraryWindow : Window
     public LibraryWindow()
     {
         Title = "RichEMU";
+        Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://RichEMU/Assets/RichEMU.ico")));
         (Width, Height, MinWidth, MinHeight) = (1360, 800, 900, 560);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         _db = new LibraryDb(_paths.Library);

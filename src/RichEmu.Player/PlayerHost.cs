@@ -94,6 +94,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     private void Loop()
     {
+        _clock.Restart(); // loading can take a few seconds the first time graphics are prepared
         OpenWindow();
         StartAchievements();
         while (!_quit)

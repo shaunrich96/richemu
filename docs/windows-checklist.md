@@ -1,0 +1,14 @@
+# Checks on a real Windows PC
+
+These need your PC, your controller or your account, so they could not be done while building RichEMU.
+
+1. Unzip `RichEMU-win-x64` anywhere and open `RichEMU.exe`. Windows may warn that the publisher is unknown, because the program isn't signed.
+2. Plug in the 8BitDo Ultimate 2C Wired. The library should say it is connected, and the D-pad and A should work.
+3. Add your games folder. Names and box art should appear.
+4. Play one game for each console. Check picture, sound and speed.
+5. Hold View + Menu for half a second to pause. Open Controls and remap a button.
+6. In Controls, press L4 and R4 and see whether "Pressed now" shows anything new.
+7. Unplug the controller during a game. It should pause, then carry on when plugged back in.
+8. Play a Nintendo 64 game with rumble.
+9. Create a desktop shortcut, close RichEMU and double-click it. The game should open fullscreen, and quitting should return to the desktop.
+10. Sign in to RetroAchievements in Settings, restart RichEMU, and check you are still signed in. Earn a trophy.
