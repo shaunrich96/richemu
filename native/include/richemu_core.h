@@ -1,0 +1,74 @@
+/* The one C interface every RichEMU engine library exports.
+   One game per process at a time. Call everything from one thread.
+   Functions returning int give 1 for success and 0 for failure; rich_last_error explains failures. */
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(_WIN32)
+  #define RICH_API __declspec(dllexport)
+#else
+  #define RICH_API __attribute__((visibility("default")))
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RICH_API_VERSION 1
+#define RICH_MAX_PLAYERS 4
+
+enum rich_system { RICH_NES = 0, RICH_SNES = 1, RICH_GENESIS = 2, RICH_N64 = 3, RICH_PSP = 4 };
+
+enum rich_button {
+  RICH_UP, RICH_DOWN, RICH_LEFT, RICH_RIGHT,
+  RICH_A, RICH_B, RICH_C, RICH_X, RICH_Y, RICH_Z, RICH_L, RICH_R,
+  RICH_SELECT, RICH_START, RICH_MODE,
+  RICH_C_UP, RICH_C_DOWN, RICH_C_LEFT, RICH_C_RIGHT,
+  RICH_CROSS, RICH_CIRCLE, RICH_SQUARE, RICH_TRIANGLE,
+  RICH_BUTTON_COUNT
+};
+
+typedef struct rich_video {
+  const uint32_t* pixels; /* 0xAARRGGBB, valid until the next call */
+  uint32_t width, height;
+  uint32_t pitch;         /* bytes */
+  double aspect;          /* display width / height */
+  uint64_t frame;         /* goes up when a new picture arrives */
+} rich_video;
+
+RICH_API int rich_api_version(void);
+RICH_API const char* rich_last_error(void);
+
+/* Options are set before rich_load. Paths are UTF-8.
+   "resources": folder with engine data files. "data": writable folder (PSP memory stick). */
+RICH_API void rich_set_option(const char* name, const char* value);
+
+/* save: bytes earlier returned by rich_get_save, or NULL. */
+RICH_API int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save_size);
+RICH_API void rich_unload(void);
+RICH_API void rich_reset(void);
+RICH_API void rich_run_frame(void);
+
+RICH_API double rich_frame_rate(void);
+RICH_API int rich_sample_rate(void);
+RICH_API void rich_get_video(rich_video* out);
+/* Stereo frames copied into samples (2 * max_frames values). */
+RICH_API int rich_read_audio(int16_t* samples, int max_frames);
+
+RICH_API void rich_set_button(int player, int button, int pressed);
+/* -32768..32767; right and down are positive. */
+RICH_API void rich_set_stick(int player, int x, int y);
+RICH_API void rich_get_rumble(int player, uint16_t* strong, uint16_t* weak);
+
+/* Both return the full size needed; they copy only if capacity is large enough. */
+RICH_API size_t rich_get_state(uint8_t* data, size_t capacity);
+RICH_API size_t rich_get_save(uint8_t* data, size_t capacity);
+RICH_API int rich_set_state(const uint8_t* data, size_t size);
+
+/* RetroAchievements addressing. Returns bytes read. */
+RICH_API uint32_t rich_read_memory(uint32_t address, uint8_t* data, uint32_t size);
+
+#ifdef __cplusplus
+}
+#endif

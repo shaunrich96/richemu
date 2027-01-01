@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RichEmu.Core/RichEmu.Core.csproj" />
+    <Project Path="src/RichEmu.Native/RichEmu.Native.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RichEmu.Tests/RichEmu.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,81 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0c5247e..bd0b3a6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -12,8 +12,6 @@ add_subdirectory(thirdparty)
+ 
+ add_subdirectory(nall/nall)
+ add_subdirectory(libco)
+-add_subdirectory(ruby)
+-add_subdirectory(hiro)
+ 
+ # gersemi: off
+ set(
+@@ -25,7 +23,9 @@ set(
+ 
+ add_subdirectory(ares)
+ add_subdirectory(mia)
+-add_subdirectory(desktop-ui)
++add_subdirectory(tools/sourcery)
++add_subdirectory(${RICHEMU_NATIVE_DIR}/ares richemu_ares)
++return()
+ 
+ option(ARES_BUILD_OPTIONAL_TARGETS "Include supplemental tools and tests" OFF)
+ 
+diff --git a/ares/ares/ares.hpp b/ares/ares/ares.hpp
+index 1d82199..cb7c892 100644
+--- a/ares/ares/ares.hpp
++++ b/ares/ares/ares.hpp
+@@ -59,7 +59,7 @@ namespace ares {
+   }
+ 
+   namespace Video {
+-    static constexpr bool Threaded = true;
++    static constexpr bool Threaded = false;  //RichEMU: deliver each picture before run() returns
+   }
+ 
+   namespace Constants {
+diff --git a/mia/mia.cpp b/mia/mia.cpp
+index b4fa94c..47d2c48 100644
+--- a/mia/mia.cpp
++++ b/mia/mia.cpp
+@@ -6,9 +6,16 @@ namespace mia {
+ 
+ std::function<string ()> homeLocation = [] { return string{Path::user(), "Emulation/Systems/"}; };
+ std::function<string ()> saveLocation = [] { return string{}; };
++std::function<string ()> resourceLocation = [] { return string{}; };
+ std::vector<string> media;
+ 
+ auto locate(const string &name) -> string {
++  // RichEMU: the host application says where the data files are.
++  if(auto path = resourceLocation()) {
++    string location = {path, "/", name};
++    if(inode::exists(location)) return location;
++  }
++
+   // First check each path for the presence of the file we are looking for in the following order
+   // allowing users to override the default resources if they wish to do so.
+ 
+@@ -81,6 +88,10 @@ auto setSaveLocation(std::function<string ()> callback) -> void {
+   saveLocation = callback;
+ }
+ 
++auto setResourceLocation(std::function<string ()> callback) -> void {
++  resourceLocation = callback;
++}
++
+ auto construct() -> void {
+   static bool initialized = false;
+   if(initialized) return;
+diff --git a/mia/mia.hpp b/mia/mia.hpp
+index 78530c1..b91f363 100644
+--- a/mia/mia.hpp
++++ b/mia/mia.hpp
+@@ -69,6 +69,7 @@ namespace mia {
+   extern std::function<string ()> homeLocation;
+   extern std::function<string ()> saveLocation;
+   auto setHomeLocation(std::function<string ()>) -> void;
++  auto setResourceLocation(std::function<string ()> callback) -> void;
+   auto setSaveLocation(std::function<string ()>) -> void;
+   auto construct() -> void;
+   auto identify(const string& filename) -> std::vector<string>;

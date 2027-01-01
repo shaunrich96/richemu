@@ -1,0 +1,59 @@
+using RichEmu.Core;
+using RichEmu.Native;
+
+namespace RichEmu.Tests.Engines;
+
+/// <summary>Engines keep global state, so these tests run one at a time.</summary>
+[CollectionDefinition("engine", DisableParallelization = true)]
+public class EngineCollection;
+
+public sealed class Held(params EmuButton[] buttons) : IInputState
+{
+    public short X, Y;
+    public bool Button(int player, EmuButton button) => player == 0 && buttons.Contains(button);
+    public (short X, short Y) Stick(int player) => player == 0 ? (X, Y) : ((short)0, (short)0);
+}
+
+public sealed class TempFolder : IDisposable
+{
+    public string Path { get; } = Directory.CreateTempSubdirectory("richemu-test-").FullName;
+    public string File(string name, byte[] content)
+    {
+        string path = System.IO.Path.Combine(Path, name);
+        System.IO.File.WriteAllBytes(path, content);
+        return path;
+    }
+    public void Dispose() => Directory.Delete(Path, recursive: true);
+}
+
+public static class Engine
+{
+    static Engine()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "RichEMU.slnx"))) root = root.Parent;
+        string rid = OperatingSystem.IsWindows() ? "win-x64" : "osx-arm64";
+        if (Environment.GetEnvironmentVariable("RICHEMU_ENGINES") is null)
+            Environment.SetEnvironmentVariable("RICHEMU_ENGINES", Path.Combine(root!.FullName, "build", "native", rid));
+    }
+
+    public static IEmulatorCore Open(SystemId system, string rom, TempFolder folder, byte[]? save = null)
+    {
+        var core = CoreFactory.Create(system);
+        try { core.Load(rom, new CorePaths(CoreFactory.ResourceFolder, folder.Path), save); }
+        catch { core.Dispose(); throw; }
+        return core;
+    }
+
+    public static void Run(this IEmulatorCore core, int frames, IInputState? input = null)
+    {
+        input ??= new Held();
+        for (int i = 0; i < frames; i++) core.RunFrame(input);
+    }
+
+    public static uint CenterPixel(this IEmulatorCore core)
+    {
+        var video = core.Video;
+        return video.Pixels[video.Height / 2 * video.Width + video.Width / 2];
+    }
+}

@@ -1,0 +1,12 @@
+add_library(richemu_ares SHARED richemu_ares.cpp nes_memory.cpp)
+target_include_directories(richemu_ares PRIVATE ../include ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/ares ${CMAKE_SOURCE_DIR}/thirdparty)
+target_compile_definitions(richemu_ares PRIVATE MIA_LIBRARY)
+target_link_libraries(richemu_ares PRIVATE ymfm ares::mia ares::ares ares::nall libco)
+set_target_properties(richemu_ares PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden)
+if(APPLE)
+  target_link_libraries(richemu_ares PRIVATE "-framework Cocoa" "-framework IOKit")
+  # ares translates N64 code into its data segment, which must be allowed to become executable.
+  target_link_options(richemu_ares PRIVATE "LINKER:-segprot,__DATA,rwx,rw")
+elseif(WIN32)
+  target_link_libraries(richemu_ares PRIVATE ws2_32 ole32 shell32 shlwapi winmm)
+endif()
