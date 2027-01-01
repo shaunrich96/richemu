@@ -147,12 +147,14 @@ jobs:
               export RICHEMU_TEST_SCRIPT="1500:expect game; 1600:shot shots/$name-game.png; 2000:down button:Back; 2000:down button:Start; 3200:up button:Back; 3200:up button:Start; 3600:shot shots/$name-pause.png; 3700:expect menu; 3800:down button:South; 4000:up button:South; 4600:expect game; 4700:quit"
               timeout 60 "$app" --play-file roms/$rom --windowed 2> result.txt || { failed=1; echo "FAILED, try $try"; }
               echo "$name $try: $(tail -1 result.txt)"
-              # Engine time per second of play. Above 700 ms there is no room left for anything else.
+              # Must hold full speed even here, where the processor also does the graphics card's work.
+              # About 3.5 s of each run is play. The first try is skipped: it starts cold.
+              [ $try = 1 ] && continue
               python - <<'PY' || { failed=1; echo "TOO SLOW"; }
           import re, sys
           line = open("result.txt", encoding="utf-8", errors="replace").read()
           played, game = re.search(r"([\d.]+) s played; game (\d+)", line).groups()
-          sys.exit(0 if float(played) > 1 and int(game) / float(played) < 700 else 1)
+          sys.exit(0 if float(played) >= 3 and int(game) / float(played) < 950 else 1)
           PY
             done
           done

@@ -86,6 +86,8 @@ public sealed partial class LibraryWindow
             Choice("Look", [("Sharp", false), ("Smooth", true)], settings.Smooth, v => Keep(s => s with { Smooth = v })),
             Choice("Nintendo 64 detail", [("Original", 1), ("2x", 2), ("4x, needs a strong graphics card", 4)], settings.N64Scale, v => Keep(s => s with { N64Scale = v })),
             Choice("PSP detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x", 4)], settings.PspScale, v => Keep(s => s with { PspScale = v })),
+            Choice("SNES picture", [("Standard", false), ("Extra accurate, needs a fast computer", true)], settings.SnesAccurate, v => Keep(s => s with { SnesAccurate = v })),
+            Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay));

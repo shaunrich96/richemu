@@ -157,6 +157,30 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Fact]
+    public void Snes_standard_picture_mode_works_and_refuses_states_from_the_other_mode()
+    {
+        var rom = TestRom.For(SystemId.Snes);
+        byte[] accurate;
+        using (var core = Open(rom)) { core.Run(10); accurate = core.SaveState(); }
+        try
+        {
+            using var core = (NativeCore)CoreFactory.Create(SystemId.Snes);
+            core.SetOption("snes_accurate", "false");
+            core.Load(Write(rom), new CorePaths(CoreFactory.ResourceFolder, _folder.Path), []);
+            core.Run(30);
+            Assert.Equal(0xFFu, core.CenterPixel() & 0xFF); // blue
+            byte[] state = core.SaveState();
+            core.Run(3, new Held(rom.RedButton));
+            Assert.Equal(0xFF0000u, core.CenterPixel() & 0xFF00FF);
+            Assert.Throws<EmulationException>(() => core.LoadState(accurate));
+            core.LoadState(state);
+            core.Run(3);
+            Assert.Equal(0xFFu, core.CenterPixel() & 0xFF);
+        }
+        finally { ((NativeCore)CoreFactory.Create(SystemId.Snes)).SetOption("snes_accurate", "true"); }
+    }
+
+    [Fact]
     public void Games_closed_before_they_start_do_not_disturb_the_next_one()
     {
         for (int i = 0; i < 25; i++)

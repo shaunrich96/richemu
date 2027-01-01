@@ -15,6 +15,8 @@ public sealed record AppSettings
     /// <summary>1, 2 or 4 times the console's own resolution.</summary>
     public int N64Scale { get; init; } = 2;
     public int PspScale { get; init; } = 2;
+    /// <summary>Draws SNES pictures dot by dot. About three times slower, and only a handful of games look different.</summary>
+    public bool SnesAccurate { get; init; }
     /// <summary>A few early Genesis games misbehave with the 6-button pad.</summary>
     public bool GenesisSixButtons { get; init; } = true;
 

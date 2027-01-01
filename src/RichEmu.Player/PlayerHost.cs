@@ -69,6 +69,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         var core = (NativeCore)CoreFactory.Create(_game.System);
         core.SetOption("n64_quality", _settings.N64Scale switch { 1 => "SD", 2 => "HD", _ => "UHD" });
         core.SetOption("psp_scale", _settings.PspScale.ToString());
+        core.SetOption("snes_accurate", _settings.SnesAccurate ? "true" : "false");
         core.SetOption("genesis_pad", _settings.GenesisSixButtons ? "6" : "3");
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
         byte[] save = _saves.Read(_game.Id);

@@ -10,6 +10,7 @@ int main(int argc, char** argv) {
   rich_set_option("resources", argv[3]);
   if(getenv("RICH_TEST_BOOT")) rich_set_option("n64_boot_check", "false");
   if(getenv("RICH_N64_QUALITY")) rich_set_option("n64_quality", getenv("RICH_N64_QUALITY"));
+  if(getenv("RICH_SNES_ACCURATE")) rich_set_option("snes_accurate", getenv("RICH_SNES_ACCURATE"));
   if(!rich_load(atoi(argv[1]), argv[2], NULL, 0)) { printf("load failed: %s\n", rich_last_error()); return 1; }
   if(argc > 5) rich_set_button(0, atoi(argv[5]), 1);
   static int16_t audio[96000];
