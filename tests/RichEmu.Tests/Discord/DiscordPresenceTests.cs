@@ -59,8 +59,9 @@ public sealed class DiscordPresenceTests : IDisposable
         var args = sent.GetProperty("args");
         Assert.Equal(Environment.ProcessId, args.GetProperty("pid").GetInt32());
         var activity = args.GetProperty("activity");
-        Assert.Equal("Pokémon \"Stadium\"", activity.GetProperty("details").GetString());
-        Assert.Equal("SNES", activity.GetProperty("state").GetString());
+        Assert.Equal("Pokémon \"Stadium\"", activity.GetProperty("name").GetString());
+        Assert.Equal("SNES", activity.GetProperty("details").GetString());
+        Assert.DoesNotContain("RichEMU", activity.GetRawText());
         Assert.InRange(activity.GetProperty("timestamps").GetProperty("start").GetInt64(), before, before + 10);
 
         await Say(discord, 3, """{"still":"there"}""");
@@ -123,6 +124,6 @@ public sealed class DiscordPresenceTests : IDisposable
     {
         using var discord = Discord();
         using var presence = Play(title);
-        return (await Welcome(discord)).GetProperty("args").GetProperty("activity").GetProperty("details").GetString();
+        return (await Welcome(discord)).GetProperty("args").GetProperty("activity").GetProperty("name").GetString();
     }
 }

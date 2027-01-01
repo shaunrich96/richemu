@@ -24,7 +24,7 @@ $ready = [Text.Encoding]::UTF8.GetBytes('{"cmd":"DISPATCH","evt":"READY"}')
 $discord.Write([byte[]]([BitConverter]::GetBytes(1) + [BitConverter]::GetBytes($ready.Length) + $ready)); $discord.Flush()
 $shown = (Read-Message $discord).args
 "Discord was told: $($shown | ConvertTo-Json -Compress -Depth 5)"
-if ($shown.pid -ne $game.Id -or -not $shown.activity.details -or $shown.activity.state -ne "NES") { throw "wrong game" }
+if ($shown.pid -ne $game.Id -or -not $shown.activity.name -or $shown.activity.details -ne "NES") { throw "wrong game" }
 if ($discord.ReadAsync([byte[]]::new(1), 0, 1, $limit.Token).GetAwaiter().GetResult() -ne 0) { throw "expected the game to hang up" }
 $game.WaitForExit()
 if ($game.ExitCode) { throw "the game failed with $($game.ExitCode)" }

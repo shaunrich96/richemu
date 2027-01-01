@@ -37,9 +37,8 @@ public sealed class DiscordPresence : IDisposable
                 activity = new
                 {
                     type = 0, // playing
-                    status_display_type = 2, // the friends list says "Playing" and the game's title, not "Playing RichEMU"
-                    details = Fit(title),
-                    state = Fit(system),
+                    name = Fit(title), // takes the place of the application's own name, so RichEMU isn't mentioned
+                    details = Fit(system),
                     timestamps = new { start = DateTimeOffset.UtcNow.ToUnixTimeSeconds() },
                 },
             },
