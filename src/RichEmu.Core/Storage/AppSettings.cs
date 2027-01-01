@@ -19,6 +19,8 @@ public sealed record AppSettings
     public bool SnesAccurate { get; init; }
     /// <summary>A few early Genesis games misbehave with the 6-button pad.</summary>
     public bool GenesisSixButtons { get; init; } = true;
+    /// <summary>Shows the running game on the player's Discord profile.</summary>
+    public bool ShowOnDiscord { get; init; } = true;
 
     public static AppSettings Load(string path)
     {
