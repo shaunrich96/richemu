@@ -1,0 +1,282 @@
+using System.Diagnostics;
+using RichEmu.Achievements;
+using RichEmu.Core;
+using RichEmu.Core.Input;
+using RichEmu.Core.Storage;
+using RichEmu.Library;
+using RichEmu.Native;
+using SDL;
+using static SDL.SDL3;
+
+namespace RichEmu.Player;
+
+public sealed record PlayRequest(Game Game, AppPaths Paths, string Version, bool Windowed = false, string? AchievementsHost = null);
+
+/// <summary>Runs one game in its own fullscreen window until the player quits.</summary>
+public sealed unsafe partial class PlayerHost : IDisposable
+{
+    private const int AudioTargetMs = 60;
+    private static readonly string[] BadgeHosts = ["media.retroachievements.org", "retroachievements.org"];
+
+    private readonly PlayRequest _request;
+    private readonly Game _game;
+    private readonly IEmulatorCore _core;
+    private readonly SaveStore _saves;
+    private readonly AutoSaver _autoSaver;
+    private readonly MappingStore _mappings;
+    private readonly PadManager _pads = new();
+    private readonly RawPad[] _lastRaw = [new(), new(), new(), new()];
+    private readonly InputMapper _padInput, _keyInput;
+    private readonly CombinedInput _input;
+    private readonly Menu _menu = new();
+    private readonly MenuNavigator _navigator = new();
+    private readonly Overlay _overlay = new();
+    private readonly TestScript? _script = TestScript.FromEnvironment();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly List<Toast> _toasts = [];
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private AchievementService? _achievements;
+    private string? _achievementsProblem;
+    private AppSettings _settings;
+
+    private SDL_Window* _window;
+    private SDL_Renderer* _renderer;
+    private SDL_Texture* _picture, _overlayTexture;
+    private SDL_AudioStream* _audio;
+    private (int Width, int Height) _pictureSize, _overlaySize;
+    private ulong _shownFrame = ulong.MaxValue;
+    private double _nextFrame;
+    private bool _quit, _pausedByUnplug;
+    private (int Menu, int Toasts, int Pressed, string? Prompt) _drawn = (-1, 0, 0, null);
+    private double _playedSeconds;
+
+    private PlayerHost(PlayRequest request)
+    {
+        (_request, _game) = (request, request.Game);
+        _settings = AppSettings.Load(request.Paths.Settings);
+        _saves = new SaveStore(request.Paths.Saves);
+        _mappings = new MappingStore(request.Paths.Controls);
+        _mappings.Changed += () => _profiles.Clear();
+        _padInput = new InputMapper(player => Profile(PadGuid(player), player));
+        _keyInput = new InputMapper(player => Profile(MappingStore.Keyboard, player));
+        _input = new CombinedInput(_padInput, _keyInput);
+
+        var core = (NativeCore)CoreFactory.Create(_game.System);
+        core.SetOption("n64_quality", _settings.N64Scale switch { 1 => "SD", 2 => "HD", _ => "UHD" });
+        core.SetOption("psp_scale", _settings.PspScale.ToString());
+        core.SetOption("genesis_pad", _settings.GenesisSixButtons ? "6" : "3");
+        if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
+        byte[] save = _saves.Read(_game.Id);
+        core.Load(_game.Path, new CorePaths(CoreFactory.ResourceFolder, request.Paths.PspMemoryStick), save);
+        _core = core;
+        _autoSaver = new AutoSaver(_core.GetSave, data => _saves.Write(_game.Id, data), save.Length > 0 ? save : _core.GetSave());
+    }
+
+    /// <summary>Returns null when the player quits normally, or a message explaining why the game could not run.</summary>
+    public static string? Run(PlayRequest request)
+    {
+        if (!File.Exists(request.Game.Path)) return $"\"{request.Game.Title}\" is no longer at {request.Game.Path}.";
+        if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_AUDIO | SDL_InitFlags.SDL_INIT_GAMEPAD))
+            return "The display could not be opened. " + SDL_GetError();
+        try
+        {
+            using var host = new PlayerHost(request);
+            host.Loop();
+            return null;
+        }
+        catch (EmulationException e) { return e.Message; }
+        finally { SDL_Quit(); }
+    }
+
+    public static void ShowError(string title, string message) => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR, title, message, null);
+
+    private void Loop()
+    {
+        OpenWindow();
+        StartAchievements();
+        while (!_quit)
+        {
+            var now = _clock.Elapsed;
+            SDL_Event e;
+            while (SDL_PollEvent(&e))
+            {
+                if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) _quit = true;
+                // Alt+Tab and the like: don't let a game run on while the player is elsewhere.
+                if (e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
+                _pads.Handle(e);
+            }
+            _pads.Read();
+            _script?.Update(now);
+            if (_script?.Quit == true) _quit = true;
+
+            if (_menu.IsOpen || _remap is not null) UpdateMenu(now); else Play(now);
+            if (_toasts.RemoveAll(t => now >= t.Until) > 0) _toastVersion++;
+            Present();
+            if (_script?.Shot is { } file) SaveScreen(file);
+        }
+        _autoSaver.Flush();
+    }
+
+    private void OpenWindow()
+    {
+        var flags = SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WindowFlags.SDL_WINDOW_RESIZABLE;
+        if (!_request.Windowed) flags |= SDL_WindowFlags.SDL_WINDOW_FULLSCREEN;
+        _window = SDL_CreateWindow(_game.Title, 1280, 720, flags);
+        _renderer = _window == null ? null : SDL_CreateRenderer(_window, (byte*)null);
+        if (_renderer == null) throw new EmulationException("The game window could not be opened. " + SDL_GetError());
+        SDL_SetRenderVSync(_renderer, 1);
+        if (!_request.Windowed) SDL_HideCursor();
+        SDL_DisableScreenSaver();
+
+        var format = new SDL_AudioSpec { format = SDL_AudioFormat.SDL_AUDIO_S16LE, channels = 2, freq = _core.SampleRate };
+        _audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &format, null, 0);
+        if (_audio != null)
+        {
+            SDL_SetAudioStreamGain(_audio, _settings.Volume / 100f);
+            SDL_ResumeAudioStreamDevice(_audio);
+        }
+
+        _pads.Connected += pad =>
+        {
+            if (!_pausedByUnplug || pad.Player != 0) return;
+            _pausedByUnplug = false;
+            _menu.Close();
+            ResumeTiming();
+        };
+        _pads.Disconnected += pad =>
+        {
+            _padInput.Disconnect(pad.Player);
+            if (_menu.IsOpen || pad.Player != 0) return;
+            _pausedByUnplug = true;
+            Pause();
+            Show("Controller disconnected", "Plug it back in to carry on.", null);
+        };
+        ResumeTiming();
+    }
+
+    private void Play(TimeSpan now)
+    {
+        foreach (var pad in _pads.Pads.OrderBy(p => p.Player)) _padInput.Update(pad.Player, pad.Raw, now);
+        if (_script is not null) _padInput.Update(0, _script.Pad, now);
+        _keyInput.Update(0, _pads.Keyboard, now);
+        if (_padInput.PauseRequested && (_pads.Pads.Count > 0 || _script is not null) || _keyInput.PauseRequested) { Pause(); return; }
+
+        double time = now.TotalSeconds, length = 1 / _core.FramesPerSecond;
+        if (time - _nextFrame > 0.25) _nextFrame = time; // after a stall, carry on rather than rush to catch up
+        for (int ran = 0; _nextFrame <= time && ran < 4; ran++)
+        {
+            _core.RunFrame(_input);
+            _achievements?.DoFrame();
+            PlaySound();
+            _nextFrame += length;
+            _playedSeconds += length;
+        }
+        foreach (var pad in _pads.Pads)
+        {
+            var (strong, weak) = _core.Rumble(pad.Player);
+            if (strong > 0 || weak > 0 || _rumbling) _pads.Rumble(pad.Player, strong, weak, Profile(pad.Guid, pad.Player).Settings.RumbleStrength);
+            _rumbling = strong > 0 || weak > 0;
+        }
+        _autoSaver.Tick(now);
+    }
+    private bool _rumbling;
+    private readonly short[] _sound = new short[32768];
+
+    private void PlaySound()
+    {
+        int frames = _core.ReadAudio(_sound);
+        if (_audio == null || frames == 0) return;
+        double queuedMs = SDL_GetAudioStreamQueued(_audio) / 4.0 / _core.SampleRate * 1000;
+        if (queuedMs > 200) return; // far too much waiting already; drop this bit instead of adding delay
+        // The console's clock and the sound card's never match exactly, so play imperceptibly faster or slower to stay in step.
+        SDL_SetAudioStreamFrequencyRatio(_audio, (float)(1 + Math.Clamp((queuedMs - AudioTargetMs) / AudioTargetMs, -1, 1) * 0.005));
+        fixed (short* data = _sound) SDL_PutAudioStreamData(_audio, (nint)data, frames * 4);
+    }
+
+    private void ResumeTiming()
+    {
+        _nextFrame = _clock.Elapsed.TotalSeconds;
+        if (_audio != null) SDL_ClearAudioStream(_audio);
+    }
+
+    private void Present()
+    {
+        int width, height;
+        SDL_GetWindowSizeInPixels(_window, &width, &height);
+        var video = _core.Video;
+        if (video.Width > 0 && video.Number != _shownFrame)
+        {
+            if (_pictureSize != (video.Width, video.Height))
+            {
+                if (_picture != null) SDL_DestroyTexture(_picture);
+                _picture = SDL_CreateTexture(_renderer, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888, SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, video.Width, video.Height);
+                _pictureSize = (video.Width, video.Height);
+            }
+            SDL_SetTextureScaleMode(_picture, _settings.Smooth ? SDL_ScaleMode.SDL_SCALEMODE_LINEAR : SDL_ScaleMode.SDL_SCALEMODE_PIXELART);
+            fixed (uint* pixels = video.Pixels) SDL_UpdateTexture(_picture, null, (nint)pixels, video.Width * 4);
+            _shownFrame = video.Number;
+        }
+        SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
+        SDL_RenderClear(_renderer);
+        if (_picture != null)
+        {
+            var area = VideoLayout.Place(video.Width, video.Height, video.Aspect, width, height, _settings.Scale);
+            var target = new SDL_FRect { x = area.X, y = area.Y, w = area.Width, h = area.Height };
+            SDL_RenderTexture(_renderer, _picture, null, &target);
+        }
+        DrawOverlay(width, height);
+        SDL_RenderPresent(_renderer);
+    }
+    private int _toastVersion;
+
+    private void DrawOverlay(int width, int height)
+    {
+        string? prompt = _remap is not null ? $"Press a button for {ControlNames.Of(_remapControl)}" : null;
+        if (!_menu.IsOpen && prompt is null && _toasts.Count == 0) { _drawn = (-1, 0, 0, null); return; }
+        List<PadInput> pressed = _menu.Page?.ShowInputs == true ? [.. AllPads().SelectMany(p => p.Pressed()).Distinct()] : [];
+        var state = (_menu.Version, _toastVersion, pressed.Aggregate(0, HashCode.Combine), prompt);
+        if (state != _drawn || _overlaySize.Width == 0)
+        {
+            _overlay.Draw(width, height, _game.Title, _menu.Page, prompt, "Wait five seconds to cancel", _toasts, pressed);
+            if (_overlaySize != (_overlay.Width, _overlay.Height))
+            {
+                if (_overlayTexture != null) SDL_DestroyTexture(_overlayTexture);
+                _overlayTexture = SDL_CreateTexture(_renderer, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888, SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, _overlay.Width, _overlay.Height);
+                SDL_SetTextureBlendMode(_overlayTexture, SDL_BlendMode.SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+                _overlaySize = (_overlay.Width, _overlay.Height);
+            }
+            SDL_UpdateTexture(_overlayTexture, null, _overlay.Pixels, _overlay.RowBytes);
+            _drawn = state;
+        }
+        SDL_RenderTexture(_renderer, _overlayTexture, null, null);
+    }
+
+    private void SaveScreen(string file)
+    {
+        int width, height;
+        SDL_GetWindowSizeInPixels(_window, &width, &height);
+        var surface = SDL_RenderReadPixels(_renderer, null);
+        if (surface == null) return;
+        var argb = SDL_ConvertSurface(surface, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888);
+        File.WriteAllBytes(file, Overlay.Png(new ReadOnlySpan<uint>((void*)argb->pixels, argb->w * argb->h), argb->w, argb->h, argb->w / (double)argb->h, 1280));
+        SDL_DestroySurface(argb);
+        SDL_DestroySurface(surface);
+    }
+
+    public void Dispose()
+    {
+        _achievements?.Dispose();
+        _core.Dispose();
+        _pads.Dispose();
+        _overlay.Dispose();
+        _http.Dispose();
+        if (_audio != null) SDL_DestroyAudioStream(_audio);
+        if (_picture != null) SDL_DestroyTexture(_picture);
+        if (_overlayTexture != null) SDL_DestroyTexture(_overlayTexture);
+        if (_renderer != null) SDL_DestroyRenderer(_renderer);
+        if (_window != null) SDL_DestroyWindow(_window);
+        if (_playedSeconds < 1) return;
+        using var db = new LibraryDb(_request.Paths.Library);
+        db.AddPlayTime(_game.Id, TimeSpan.FromSeconds(_playedSeconds));
+    }
+}

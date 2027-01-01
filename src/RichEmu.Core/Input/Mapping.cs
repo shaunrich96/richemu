@@ -72,6 +72,29 @@ public static class DefaultLayouts
     private static (EmuControl, PadInput[]) On(EmuControl control, PadButton button) => (control, [PadInput.Of(button)]);
     private static (EmuControl, PadInput[]) On(EmuControl control, PadAxis axis, int direction) => (control, [PadInput.Of(axis, direction)]);
 
+    /// <summary>The same layout for a keyboard, with a key standing in for each pad button.</summary>
+    public static IReadOnlyDictionary<EmuControl, IReadOnlyList<PadInput>> Keyboard(SystemId system)
+    {
+        bool hasStick = system is SystemId.N64 or SystemId.Psp;
+        string? KeyFor(PadInput input) => input.Button switch
+        {
+            PadButton.South => "X", PadButton.East => "C", PadButton.West => "Z", PadButton.North => "V",
+            PadButton.LeftShoulder => "A", PadButton.RightShoulder => "S", PadButton.Back => "Right Shift", PadButton.Start => "Return",
+            PadButton.DPadUp => hasStick ? "I" : "Up", PadButton.DPadDown => hasStick ? "K" : "Down",
+            PadButton.DPadLeft => hasStick ? "J" : "Left", PadButton.DPadRight => hasStick ? "L" : "Right",
+            _ => (input.Axis, input.Direction) switch
+            {
+                (PadAxis.LeftTrigger, _) => "Q",
+                (PadAxis.LeftY, -1) when hasStick => "Up", (PadAxis.LeftY, 1) when hasStick => "Down",
+                (PadAxis.LeftX, -1) when hasStick => "Left", (PadAxis.LeftX, 1) when hasStick => "Right",
+                (PadAxis.RightY, -1) => "Keypad 8", (PadAxis.RightY, 1) => "Keypad 2",
+                (PadAxis.RightX, -1) => "Keypad 4", (PadAxis.RightX, 1) => "Keypad 6",
+                _ => null,
+            },
+        };
+        return For(system).ToDictionary(e => e.Key, e => (IReadOnlyList<PadInput>)[.. e.Value.Select(KeyFor).OfType<string>().Select(PadInput.Key)]);
+    }
+
     public static IReadOnlyDictionary<EmuControl, IReadOnlyList<PadInput>> For(SystemId system)
     {
         (EmuControl, PadInput[])[] layout = system switch
@@ -125,6 +148,9 @@ public sealed class MappingStore
         public Dictionary<string, JsonElement> Settings { get; set; } = [];
     }
 
+    /// <summary>Stands in for a controller's id when the input is the keyboard.</summary>
+    public const string Keyboard = "keyboard";
+
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     private readonly string _path;
     private Dictionary<string, Layer> _layers = [];
@@ -150,8 +176,9 @@ public sealed class MappingStore
 
     public MappingProfile Resolve(string padGuid, int player, SystemId system, string? gameId)
     {
-        var bindings = new Dictionary<EmuControl, IReadOnlyList<PadInput>>(DefaultLayouts.For(system));
-        var settings = new PadSettings();
+        var bindings = new Dictionary<EmuControl, IReadOnlyList<PadInput>>(
+            padGuid == Keyboard ? DefaultLayouts.Keyboard(system) : DefaultLayouts.For(system));
+        var settings = BaseSettings(padGuid);
         foreach (var scope in Scopes(system, gameId))
         {
             if (!_layers.TryGetValue(new MappingKey(padGuid, player, scope).ToString(), out var layer)) continue;
@@ -170,7 +197,7 @@ public sealed class MappingStore
     public void Change(MappingKey key, Func<PadSettings, PadSettings> change)
     {
         var layer = LayerFor(key);
-        var before = Apply(new PadSettings(), layer);
+        var before = Apply(BaseSettings(key.PadGuid), layer);
         var after = change(before);
         if (after.PauseChord.Count == 0) throw new ArgumentException("The pause shortcut can't be empty.");
         var (old, updated) = (ToElements(before), ToElements(after));
@@ -196,6 +223,9 @@ public sealed class MappingStore
         _layers.Clear();
         Save();
     }
+
+    private static PadSettings BaseSettings(string padGuid) =>
+        padGuid == Keyboard ? new PadSettings { PauseChord = [PadInput.Key("Escape")] } : new PadSettings();
 
     private static IEnumerable<MappingScope> Scopes(SystemId system, string? gameId)
     {

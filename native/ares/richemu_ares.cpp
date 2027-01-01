@@ -3,6 +3,8 @@
 #include <mia/mia.hpp>
 #include <nall/arguments.hpp>
 
+// nall gives this name its own meaning, which would break the declarations below on Windows.
+#undef dllexport
 #include <richemu_core.h>
 
 #include <array>

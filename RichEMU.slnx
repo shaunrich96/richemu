@@ -4,6 +4,7 @@
     <Project Path="src/RichEmu.Core/RichEmu.Core.csproj" />
     <Project Path="src/RichEmu.Library/RichEmu.Library.csproj" />
     <Project Path="src/RichEmu.Native/RichEmu.Native.csproj" />
+    <Project Path="src/RichEmu.Player/RichEmu.Player.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/RichEmu.Tests/RichEmu.Tests.csproj" />

@@ -48,6 +48,20 @@ public static class RomIdentifier
         return null;
     }
 
+    /// <summary>The cartridge's raw contents, taken out of a zip if needed. Null for discs, which are too big to hold.</summary>
+    public static byte[]? ReadCartridge(string path, SystemId system)
+    {
+        if (system == SystemId.Psp) return null;
+        if (!Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase)) return File.ReadAllBytes(path);
+        using var zip = ZipFile.OpenRead(path);
+        var entry = zip.Entries.FirstOrDefault(e => Extensions.TryGetValue(Path.GetExtension(e.Name), out var s) && s == system && e.Length <= LargestCartridge);
+        if (entry is null) return null;
+        using var content = entry.Open();
+        var memory = new MemoryStream();
+        content.CopyTo(memory);
+        return memory.ToArray();
+    }
+
     private static RomIdentity? Identify(Stream file, SystemId system)
     {
         if (system == SystemId.Psp) return IdentifyPsp(file);

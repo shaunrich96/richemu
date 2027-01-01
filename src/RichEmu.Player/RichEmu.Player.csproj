@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\RichEmu.Core\RichEmu.Core.csproj" />
+    <ProjectReference Include="..\RichEmu.Native\RichEmu.Native.csproj" />
+    <ProjectReference Include="..\RichEmu.Achievements\RichEmu.Achievements.csproj" />
+    <ProjectReference Include="..\RichEmu.Library\RichEmu.Library.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
+  </ItemGroup>
+
+</Project>

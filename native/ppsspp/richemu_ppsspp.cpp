@@ -326,10 +326,13 @@ void rich_run_frame(void) {
 	const double now = (double)CoreTiming::GetGlobalTimeUs();
 	// Loading a state moves the console's clock; follow it instead of racing to catch up.
 	if (host.clock - now > 100000 || now - host.clock > 100000) host.clock = now + 1000000.0 / FrameRate;
+	// Loading a state or clearing translated code leaves a request to enter the processor afresh.
+	if (coreState == CORE_REENTER_DISPATCH) coreState = CORE_RUNNING_CPU;
 	while (coreState == CORE_RUNNING_CPU) {
 		const double left = host.clock - (double)CoreTiming::GetGlobalTimeUs();
 		if (left < 1) break;
 		PSP_RunLoopFor((int)usToCycles((s64)left + 1));
+		if (coreState == CORE_REENTER_DISPATCH) coreState = CORE_RUNNING_CPU;
 		if (coreState != CORE_NEXTFRAME) continue;
 		coreState = CORE_RUNNING_CPU;
 		CapturePicture();

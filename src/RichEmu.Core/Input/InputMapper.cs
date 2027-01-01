@@ -59,7 +59,8 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
         state.Stick = (ToShort(Direction(EmuControl.StickRight) - Direction(EmuControl.StickLeft)),
                        ToShort(Direction(EmuControl.StickDown) - Direction(EmuControl.StickUp)));
 
-        UpdatePause(state, settings.PauseChord.All(IsDown), pad[PadButton.Guide], now);
+        // A single key or button pauses at once; a combination must be held, as its buttons are also used in games.
+        UpdatePause(state, settings.PauseChord.All(IsDown), settings.PauseChord.Count == 1 ? TimeSpan.Zero : PauseHold, pad[PadButton.Guide], now);
     }
 
     /// <summary>The controller was unplugged: let go of everything and pause.</summary>
@@ -69,13 +70,13 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
         PauseRequested = true;
     }
 
-    private void UpdatePause(State state, bool chord, bool guide, TimeSpan now)
+    private void UpdatePause(State state, bool chord, TimeSpan hold, bool guide, TimeSpan now)
     {
         if (guide && !state.GuideWasDown) PauseRequested = true;
         state.GuideWasDown = guide;
         if (!chord) { state.PauseSince = null; state.PauseFired = false; return; }
         state.PauseSince ??= now;
-        if (state.PauseFired || now - state.PauseSince < PauseHold) return;
+        if (state.PauseFired || now - state.PauseSince < hold) return;
         state.PauseFired = true;
         PauseRequested = true;
     }
@@ -92,4 +93,11 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
     }
 
     private static short ToShort(float value) => (short)Math.Round(Math.Clamp(value, -1f, 1f) * 32767);
+}
+
+/// <summary>Several inputs acting as one, such as a controller and the keyboard for the same player.</summary>
+public sealed class CombinedInput(params IInputState[] sources) : IInputState
+{
+    public bool Button(int player, EmuButton button) => sources.Any(s => s.Button(player, button));
+    public (short X, short Y) Stick(int player) => sources.Select(s => s.Stick(player)).MaxBy(p => p.X * (long)p.X + p.Y * (long)p.Y);
 }

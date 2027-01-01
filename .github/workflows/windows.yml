@@ -20,6 +20,8 @@ jobs:
     env:
       RICHEMU_RELEASE: "1"
       RICHEMU_JOBS: "4"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v4
       - name: Fetch engine sources
@@ -40,6 +42,12 @@ jobs:
         with:
           path: build/native/win-x64
           key: ${{ matrix.name }}-${{ hashFiles('native/**') }}-${{ hashFiles('.gitmodules') }}
+      - uses: actions/cache@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.name }}-
       - uses: ilammy/msvc-dev-cmd@v1
         if: steps.cache.outputs.cache-hit != 'true'
       - name: Build
