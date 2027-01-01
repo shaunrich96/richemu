@@ -1,0 +1,34 @@
+diff --git a/core/rend/vulkan/vk_context_lr.cpp b/core/rend/vulkan/vk_context_lr.cpp
+index 1e8fbeb..2831ba0 100644
+--- a/core/rend/vulkan/vk_context_lr.cpp
++++ b/core/rend/vulkan/vk_context_lr.cpp
+@@ -26,6 +26,9 @@
+ #include "texture.h"
+ #include <set>
+ 
++// In native/flycast: takes the finished picture.
++void richemu_present(VkImage image, uint32_t width, uint32_t height, float aspect);
++
+ #if VULKAN_HPP_DISPATCH_LOADER_DYNAMIC == 1
+ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
+ #endif
+@@ -429,9 +432,7 @@ void VulkanContext::PresentFrame(vk::Image image, vk::ImageView imageView, const
+ 			true, true);
+ 	endFrame(image);
+ 
+-	retro_image.image_view = (VkImageView)colorAttachments[GetCurrentImageIndex()]->GetImageView();
+-	retro_image.create_info.image = (VkImage)colorAttachments[GetCurrentImageIndex()]->GetImage();
+-	retro_render_if->set_image(retro_render_if->handle, &retro_image, 0, nullptr, vk::QueueFamilyIgnored);
++	richemu_present((VkImage)colorAttachments[GetCurrentImageIndex()]->GetImage(), extent.width, extent.height, aspectRatio);
+ }
+ 
+ void VulkanContext::beginFrame(vk::Extent2D extent, vk::Image barrierImage)
+@@ -461,7 +462,7 @@ void VulkanContext::beginFrame(vk::Extent2D extent, vk::Image barrierImage)
+ 	{
+ 		colorAttachments[currentImage] = std::make_unique<FramebufferAttachment>(physicalDevice, device);
+ 		colorAttachments[currentImage]->Init(extent.width, extent.height, vk::Format::eR8G8B8A8Unorm,
+-				vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled,
++				vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
+ 				"COLOR ATTACHMENT " + std::to_string(currentImage));
+ 		vk::ImageView imageView = colorAttachments[currentImage]->GetImageView();
+ 		vk::FramebufferCreateInfo createInfo(vk::FramebufferCreateFlags(), *renderPass,

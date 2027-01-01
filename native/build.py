@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds a RichEMU engine library from the pinned sources plus our patches.
 
-usage: build.py ares|ppsspp|mgba|melonds|pcsx|ymir|achievements [extra cmake options]
+usage: build.py ares|ppsspp|mgba|melonds|pcsx|ymir|flycast|dolphin|achievements [extra cmake options]
 The submodule itself is never modified: a copy in build/ is patched and compiled.
 """
 import json, os, platform, shutil, subprocess, sys
@@ -105,12 +105,25 @@ def build_ppsspp(extra):
     shutil.copytree(source / "assets", dist / "resources/ppsspp", dirs_exist_ok=True, ignore=skip)
 
 
-def build_plain(name, folder):
-    """Engines whose own build files can be used as they are, without patches."""
+def build_dolphin(extra):
+    source, out = stage("dolphin"), ROOT / f"build/dolphin-{RID}"
+    off = ("ENABLE_QT ENABLE_TESTS ENABLE_CLI_TOOL ENABLE_LLVM ENABLE_CUBEB ENABLE_SDL ENABLE_X11 ENABLE_EGL ENABLE_ANALYTICS ENABLE_AUTOUPDATE ENABLE_HWDB ENABLE_EVDEV "
+           "ENABLE_ALSA ENABLE_PULSEAUDIO ENABLE_BLUEZ ENCODE_FRAMEDUMPS USE_UPNP USE_MGBA USE_DISCORD_PRESENCE USE_RETRO_ACHIEVEMENTS USE_SYSTEM_LIBS").split()
+    run("cmake", "-S", source, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", *[f"-D{name}=OFF" for name in off],
+        f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
+    run("cmake", "--build", out, "--target", "richemu_dolphin", "--parallel", JOBS)
+    dist = publish(out, "richemu_dolphin")
+    skip = shutil.ignore_patterns("Themes", "Wii", "Profiles", "Resources", "Load", "Maps", "DolphinLicense*", "*.dff")
+    shutil.copytree(source / "Data/Sys", dist / "resources/dolphin", dirs_exist_ok=True, ignore=skip)
+
+
+def build_plain(name, folder, patched=False):
+    """Engines that native/<name>/CMakeLists.txt knows how to build."""
     def build(extra):
+        source = stage(folder) if patched else ROOT / "third_party" / folder
         out = ROOT / f"build/{name}-{RID}"
         run("cmake", "-S", ROOT / "native" / name, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
-            f"-DRICHEMU_ENGINE_SOURCE={(ROOT / 'third_party' / folder).as_posix()}", *extra)
+            f"-DRICHEMU_ENGINE_SOURCE={source.as_posix()}", *extra)
         run("cmake", "--build", out, "--target", f"richemu_{name}", "--parallel", JOBS)
         publish(out, f"richemu_{name}")
     return build
@@ -124,6 +137,7 @@ def build_achievements(extra):
 
 
 if __name__ == "__main__":
-    {"ares": build_ares, "ppsspp": build_ppsspp, "achievements": build_achievements,
+    {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "achievements": build_achievements,
      "mgba": build_plain("mgba", "mgba"), "melonds": build_plain("melonds", "melonDS"),
-     "pcsx": build_plain("pcsx", "pcsx_rearmed"), "ymir": build_plain("ymir", "ymir")}[sys.argv[1]](sys.argv[2:])
+     "pcsx": build_plain("pcsx", "pcsx_rearmed"), "ymir": build_plain("ymir", "ymir"),
+     "flycast": build_plain("flycast", "flycast", patched=True)}[sys.argv[1]](sys.argv[2:])

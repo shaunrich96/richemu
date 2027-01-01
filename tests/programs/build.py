@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the test games in this folder into tests/RichEmu.Tests/Programs. Only needed after changing one.
 
-On Ubuntu: apt install gcc-arm-none-eabi gcc-mipsel-linux-gnu gcc-sh4-linux-gnu
+On Ubuntu: apt install gcc-arm-none-eabi gcc-mipsel-linux-gnu gcc-sh4-linux-gnu mame-tools
 """
 import struct, subprocess, sys, tempfile
 from pathlib import Path
@@ -123,7 +123,22 @@ def saturn():
     return b"".join(iso([(b"0.BIN;1", bytes(2048))], b"SEGA SEGASATURN", b"RICHEMU", boot=boot))
 
 
-PROGRAMS = {"SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
+def dreamcast():
+    code = compile("sh4-linux-gnu", "dreamcast", ["dreamcast.c"], 0x8C010000, "-m4-nofpu", "-fno-pic", "-fno-stack-protector", "-e", "_start")
+    form = (b"SEGA SEGAKATANA SEGA ENTERPRISES" + b"0000 GD-ROM1/1  " + b"JUE     E000F10 " + b"T-00000N  V1.000" + b"20260101".ljust(16)
+            + b"1ST_READ.BIN".ljust(16) + b"RICHEMU".ljust(16) + b"RICHEMU TEST".ljust(128)).ljust(0x300, b"\0")
+    form += struct.pack("<4HI", 0xD001, 0x402B, 0x0009, 0x0009, 0x8C010000)  # jump to the program
+    folder = TEMP / "dreamcast"
+    folder.mkdir()
+    data = raw(iso([(b"1ST_READ.BIN;1", code)], b"SEGA SEGAKATANA", b"RICHEMU", 45000, form.ljust(16 * 2048, b"\0")), 1, 45150)
+    for name, content in {"track01.bin": raw([bytes(2048)] * 300, 1), "track02.raw": bytes(300 * 2352), "track03.bin": data.ljust(300 * 2352, b"\0")}.items():
+        (folder / name).write_bytes(content)
+    (folder / "disc.gdi").write_text("3\n1 0 4 2352 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2352 track03.bin 0\n")
+    subprocess.run(["chdman", "createcd", "-i", folder / "disc.gdi", "-o", folder / "disc.chd"], check=True, stdout=subprocess.DEVNULL)
+    return (folder / "disc.chd").read_bytes()
+
+
+PROGRAMS = {"Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
 for name, build in PROGRAMS.items():
     if sys.argv[1:] and name not in sys.argv[1:]:
         continue

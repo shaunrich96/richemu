@@ -1,0 +1,31 @@
+# Flycast without its own window, menus or sound output: LIBRETRO is the switch that leaves those out of its build.
+# The front end it would bring in their place (shell/libretro) is not used; richemu_flycast.cpp drives the emulator directly.
+cmake_minimum_required(VERSION 3.21)
+project(richemu_flycast C CXX)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+foreach(on LIBRETRO USE_VULKAN)
+  set(${on} ON CACHE BOOL "" FORCE)
+endforeach()
+foreach(off USE_OPENGL USE_DX9 USE_DX11 USE_OPENMP USE_LUA USE_BREAKPAD USE_HOST_LIBZIP USE_HOST_SDL USE_ALSA USE_LIBAO USE_PULSEAUDIO)
+  set(${off} OFF CACHE BOOL "" FORCE)
+endforeach()
+# Flycast takes the computer's zlib if it finds one; always use the one it brings.
+set(CMAKE_DISABLE_FIND_PACKAGE_ZLIB ON)
+set(CMAKE_DISABLE_FIND_PACKAGE_MiniUPnPc ON)
+add_subdirectory(${RICHEMU_ENGINE_SOURCE} flycast)
+
+set(engine flycast_libretro)
+get_target_property(sources ${engine} SOURCES)
+list(FILTER sources EXCLUDE REGEX "shell/libretro/(libretro|audiostream|oslib)\\.cpp|libretro_core_options")
+set_target_properties(${engine} PROPERTIES SOURCES "${sources}" OUTPUT_NAME richemu_flycast PREFIX "lib" CXX_STANDARD 20
+  C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
+target_sources(${engine} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/richemu_flycast.cpp)
+target_include_directories(${engine} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+if(MINGW)
+  target_link_options(${engine} PRIVATE -static -s)
+  set_target_properties(${engine} PROPERTIES PREFIX "")
+else()
+  target_link_options(${engine} PRIVATE -Wl,-Bsymbolic -Wl,--exclude-libs,ALL)
+endif()
+add_custom_target(richemu_flycast DEPENDS ${engine})
