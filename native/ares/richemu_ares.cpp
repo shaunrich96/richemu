@@ -42,6 +42,8 @@ const std::map<std::string, int> ButtonNames = {
 struct Pad {
   std::array<bool, RICH_BUTTON_COUNT> buttons{};
   int x = 0, y = 0;
+  double pointerX = -1, pointerY = -1;  // 0..1 across the picture; outside that is off the screen
+  bool pointerPressed = false;
   uint16_t strong = 0, weak = 0;
 };
 
@@ -403,6 +405,13 @@ void rich_set_button(int player, int button, int pressed) {
 void rich_set_stick(int player, int x, int y) {
   if(player < 0 || player >= RICH_MAX_PLAYERS) return;
   host.pads[player].x = x, host.pads[player].y = y;
+}
+
+void rich_set_axis(int, int, int) {}
+
+void rich_set_pointer(int player, double x, double y, int pressed) {
+  if(player < 0 || player >= RICH_MAX_PLAYERS) return;
+  host.pads[player].pointerX = x, host.pads[player].pointerY = y, host.pads[player].pointerPressed = pressed;
 }
 
 void rich_get_rumble(int player, uint16_t* strong, uint16_t* weak) {
