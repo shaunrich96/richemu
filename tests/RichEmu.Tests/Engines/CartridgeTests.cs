@@ -157,6 +157,17 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Fact]
+    public void Games_closed_before_they_start_do_not_disturb_the_next_one()
+    {
+        for (int i = 0; i < 25; i++)
+        {
+            foreach (var system in new[] { SystemId.Genesis, SystemId.Nes, SystemId.Snes }) Open(TestRom.For(system)).Dispose();
+            using var core = Open(TestRom.For(SystemId.Genesis));
+            core.Run(2);
+        }
+    }
+
+    [Fact]
     public void N64_without_Vulkan_explains_itself_instead_of_showing_black()
     {
         if (OperatingSystem.IsWindows()) return; // the loader path can only be redirected on macOS
