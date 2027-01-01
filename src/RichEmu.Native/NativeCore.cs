@@ -7,9 +7,10 @@ namespace RichEmu.Native;
 /// <summary>Runs a game through an engine library that exports richemu_core.h.</summary>
 public sealed unsafe class NativeCore : IEmulatorCore
 {
-    private const int ApiVersion = 1;
+    private const int ApiVersion = 2;
     private const int Players = 4;
     private static readonly EmuButton[] Buttons = Enum.GetValues<EmuButton>();
+    private static readonly EmuAxis[] Axes = Enum.GetValues<EmuAxis>();
     private static NativeCore? _open;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -29,7 +30,8 @@ public sealed unsafe class NativeCore : IEmulatorCore
     private readonly delegate* unmanaged<int> _sampleRate, _status;
     private readonly delegate* unmanaged<NativeVideo*, void> _getVideo;
     private readonly delegate* unmanaged<short*, int, int> _readAudio;
-    private readonly delegate* unmanaged<int, int, int, void> _setButton, _setStick;
+    private readonly delegate* unmanaged<int, int, int, void> _setButton, _setStick, _setAxis;
+    private readonly delegate* unmanaged<int, double, double, int, void> _setPointer;
     private readonly delegate* unmanaged<int, ushort*, ushort*, void> _getRumble;
     private readonly delegate* unmanaged<byte*, nuint, nuint> _getState, _getSave;
     private readonly delegate* unmanaged<byte*, nuint, int> _setState;
@@ -62,6 +64,8 @@ public sealed unsafe class NativeCore : IEmulatorCore
         _readAudio = (delegate* unmanaged<short*, int, int>)Export("rich_read_audio");
         _setButton = (delegate* unmanaged<int, int, int, void>)Export("rich_set_button");
         _setStick = (delegate* unmanaged<int, int, int, void>)Export("rich_set_stick");
+        _setAxis = (delegate* unmanaged<int, int, int, void>)Export("rich_set_axis");
+        _setPointer = (delegate* unmanaged<int, double, double, int, void>)Export("rich_set_pointer");
         _getRumble = (delegate* unmanaged<int, ushort*, ushort*, void>)Export("rich_get_rumble");
         _getState = (delegate* unmanaged<byte*, nuint, nuint>)Export("rich_get_state");
         _getSave = (delegate* unmanaged<byte*, nuint, nuint>)Export("rich_get_save");
@@ -85,6 +89,7 @@ public sealed unsafe class NativeCore : IEmulatorCore
             throw new InvalidOperationException("Another game is already open in this process.");
         SetOption("resources", paths.Resources);
         SetOption("data", paths.Data);
+        SetOption("system", paths.System);
         fixed (byte* path = Utf8(romPath), s = save)
         {
             if (_load((int)System, path, s, (nuint)save.Length) == 0) throw Error();
@@ -101,6 +106,9 @@ public sealed unsafe class NativeCore : IEmulatorCore
             foreach (var button in Buttons) _setButton(player, (int)button, input.Button(player, button) ? 1 : 0);
             var (x, y) = input.Stick(player);
             _setStick(player, x, y);
+            foreach (var axis in Axes) _setAxis(player, (int)axis, input.Axis(player, axis));
+            var pointer = input.Pointer(player);
+            _setPointer(player, pointer.X, pointer.Y, pointer.Pressed ? 1 : 0);
         }
         _runFrame();
     }

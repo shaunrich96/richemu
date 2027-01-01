@@ -102,4 +102,6 @@ public sealed class CombinedInput(params IInputState[] sources) : IInputState
 {
     public bool Button(int player, EmuButton button) => sources.Any(s => s.Button(player, button));
     public (short X, short Y) Stick(int player) => sources.Select(s => s.Stick(player)).MaxBy(p => p.X * (long)p.X + p.Y * (long)p.Y);
+    public short Axis(int player, EmuAxis axis) => sources.Select(s => s.Axis(player, axis)).MaxBy(v => Math.Abs((int)v));
+    public PointerState Pointer(int player) => sources.Select(s => s.Pointer(player)).FirstOrDefault(p => p != PointerState.None, PointerState.None);
 }
