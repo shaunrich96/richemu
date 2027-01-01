@@ -3,6 +3,9 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>RichEMU</AssemblyName>
+    <!-- ares switches between its console chips by swapping stacks thousands of times a frame. Windows' shadow
+         stack protection, which .NET turns on by default, intercepts each swap and makes games crawl. -->
+    <CETCompat>false</CETCompat>
     <ApplicationIcon>Assets/RichEMU.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
