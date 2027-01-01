@@ -138,12 +138,12 @@ def build_xemu(extra):
         (source / name).write_text(text)
     out.mkdir(parents=True, exist_ok=True)
     if not (out / "build.ninja").exists():
-        off = ("docs tools guest-agent gtk vnc tpm pa pipewire alsa sndio jack oss dbus-display spice libudev qom-cast-debug werror").split()
+        off = ("docs tools guest-agent gtk vnc tpm pa pipewire alsa sndio jack oss dbus-display spice libudev slirp curl libusb qom-cast-debug werror").split()
         target = [f"--cross-prefix={os.environ['CROSSPREFIX']}", "--static"] if RID.startswith("win") else ["-Db_staticpic=true"]
         run(source / "configure", "--target-list=i386-softmmu", "--extra-cflags=-DXBOX=1 -Wno-error" + os.environ.get("RICHEMU_CFLAGS", ""),
             *target, *[f"--disable-{name}" for name in off], *extra, cwd=out)
     file = "richemu_xemu.dll" if RID.startswith("win") else "librichemu_xemu.so"
-    run("ninja", f"-j{JOBS}", file, cwd=out)
+    run("ninja", *(["-k0"] if os.environ.get("RICHEMU_KEEP_GOING") else []), f"-j{JOBS}", file, cwd=out)
     dist = publish(out, "richemu_xemu")
     run(os.environ.get("CROSSPREFIX", "") + "strip", dist / file)
     if not (dist / "resources/xemu/xbox_hdd.qcow2").exists():

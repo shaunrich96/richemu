@@ -443,7 +443,7 @@ index 0802c24..5fd5e8d 100644
  typedef struct QueueFamilyIndices {
      int queue_family;
 diff --git a/meson.build b/meson.build
-index c35405f..be83c9c 100644
+index c35405f..b7f630a 100644
 --- a/meson.build
 +++ b/meson.build
 @@ -1,5 +1,5 @@
@@ -453,6 +453,15 @@ index c35405f..be83c9c 100644
                            'b_staticpic=false', 'stdsplit=false', 'optimization=2', 'b_pie=true'],
          version: files('QEMU_VERSION'))
  
+@@ -1469,7 +1469,7 @@ endif
+ curl = dependency('libcurl', version: '>=7.29.0',
+                   method: 'pkg-config',
+                   required: false)
+-if not curl.found()
++if not curl.found() and not get_option('curl').disabled()
+   if host_os == 'windows'
+     curl_platform_opts = ['schannel=enabled', 'sspi=enabled']
+   elif host_os == 'darwin'
 @@ -1683,24 +1683,12 @@ if not get_option('sdl').auto() or have_system
    sdl = dependency('sdl3', required: false, allow_fallback: false)
    if not sdl.found() and not get_option('sdl').disabled()
@@ -575,7 +584,7 @@ index c35405f..be83c9c 100644
 -               install: true,
 +    # RichEMU: one library with nothing but the rich_* functions on the outside
 +    if host_os == 'windows'
-+      rich_link_args = ['-static', '-static-libgcc', '-static-libstdc++', '-Wl,--exclude-all-symbols']
++      rich_link_args = ['-static', '-static-libgcc', '-static-libstdc++', '-Wl,--exclude-all-symbols', '-liphlpapi', '-lcrypt32']
 +    else
 +      rich_link_args = ['-Wl,-Bsymbolic', '-Wl,--exclude-libs,ALL', '-Wl,--version-script=' + meson.current_source_dir() / 'ui' / 'richemu' / 'exports.map']
 +    endif
@@ -608,8 +617,27 @@ index 8524c4c..114a1f2 100644
  void qemu_savevm_live_state(QEMUFile *f)
  {
      /* save QEMU_VM_SECTION_END section */
+diff --git a/system/vl.c b/system/vl.c
+index f45bdc3..3243f26 100644
+--- a/system/vl.c
++++ b/system/vl.c
+@@ -2867,14 +2867,6 @@ void qmp_x_exit_preconfig(Error **errp)
+     qemu_init_board();
+     qemu_create_cli_devices();
+ 
+-#ifdef XBOX
+-    if (g_config.net.enable) {
+-        xemu_net_enable();
+-    } else {
+-        xemu_net_disable();
+-    }
+-#endif
+-
+     if (!qemu_machine_creation_done(errp)) {
+         return;
+     }
 diff --git a/ui/meson.build b/ui/meson.build
-index 6bbc5b8..cdc7626 100644
+index 6bbc5b8..a796cde 100644
 --- a/ui/meson.build
 +++ b/ui/meson.build
 @@ -17,44 +17,10 @@ system_ss.add(files(
@@ -654,8 +682,17 @@ index 6bbc5b8..cdc7626 100644
 -  xemu_ss.add(files('xemu-os-utils-macos.m'))
 -endif
 -xemu_ss.add(imgui, implot, stb_image, sdl, opengl, fa, fpng, json, fatx, tomlplusplus, genconfig)
-+xemu_ss.add(files('richemu/machine.c', 'richemu/richemu_xemu.cpp', 'xemu-net.c', 'xemu-widescreen.c'))
++xemu_ss.add(files('richemu/machine.c', 'richemu/richemu_xemu.cpp', 'xemu-widescreen.c'))
 +xemu_ss.add(sdl, opengl, genconfig)
  system_ss.add_all(xemu_ss)
  
  system_ss.add(when: pixman, if_true: files('console-vc.c'), if_false: files('console-vc-stubs.c'))
+diff --git a/util/meson.build b/util/meson.build
+index 31d6156..73c1328 100644
+--- a/util/meson.build
++++ b/util/meson.build
+@@ -142,4 +142,3 @@ elif cpu == 's390x'
+   util_ss.add(files('s390x_pci_mmio.c'))
+ endif
+ util_ss.add(files('sha1.c','rc4.c'))
+-util_ss.add([curl, files('http.c')])
