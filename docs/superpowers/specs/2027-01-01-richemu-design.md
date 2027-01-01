@@ -1,0 +1,95 @@
+# Project RichEMU: design
+
+## Intent
+One Windows app that holds a person's NES, SNES, N64, PSP and Genesis games and feels like a console: pick a game with the controller, or double-click its desktop icon and be playing fullscreen.
+
+## Goals
+- All five systems in one app, with one library, one set of controls and one RetroAchievements login.
+- Full 8BitDo Ultimate 2C Wired support, including mapping and remapping.
+- Automatic names, artwork, icons and other metadata.
+- Desktop shortcuts that go straight to the game, fullscreen.
+
+## Non-goals
+- Finding or downloading games or BIOS files.
+- Online play; systems other than these five.
+
+## Anti-goals
+- A crash in a game must never take down the library or lose a save.
+- Never claim a game works when it has not been run.
+
+## Approaches
+1. **libretro engines for everything.** Good compatibility; rejected by the user, who did not want libretro.
+2. **Our own N64 and PSP engines from scratch.** Full control, years behind existing ones; replaced by 3.
+3. **Build on open-source emulators directly.** Picked by the user on 2027-01-01.
+
+## Engines
+| System | Base | Files |
+|---|---|---|
+| NES, SNES, Genesis, N64 | ares v148 (ISC) | .nes .unf / .sfc .smc / .md .gen .smd .bin / .z64 .n64 .v64 |
+| PSP | PPSSPP v2.0.2 (GPL 2.0 or later) | .iso .cso .pbp .elf |
+
+Both are pinned git submodules. Each is wrapped in a small native library of ours with the same plain C interface, `richemu_core.h`, so the C# side has one engine host. Changes to upstream code are kept as small patch files in `native/patches`.
+
+N64 uses ares's Vulkan renderer and needs current graphics drivers. ares calls its N64 support experimental in places, so some games will have problems. No firmware files are needed for the cartridge systems or the PSP.
+
+Because PPSSPP is GPL, anyone who is given the app must also be able to get its source.
+
+## Library
+- The person adds ROM folders. Scanning is read-only and never renames, moves or alters a ROM. Zip files are supported for the cartridge systems.
+- Identify by checksum against the No-Intro data in libretro-database (CC BY-SA 4.0, credited in About); PSP by the disc's serial number. Headers and N64 byte order are normalized first. If there is no match, use the cleaned-up file name.
+- Metadata: title, region, developer, publisher, genre, release date, players (libretro-database); box art, title screen, screenshot (thumbnails.libretro.com); description (Wikipedia summary, only when its short description contains "video game", with attribution).
+- Any match can be corrected by search, and any field or image edited by hand. Hand edits survive a rescan.
+- Everything is cached, so the library works offline.
+
+## Playing
+- Games run in a separate process (`RichEMU.exe --play <id>`), so a crash cannot take down the library.
+- Pause menu: Resume, Save state, Load state (10 slots), Controls, Achievements, Display, Reset, Quit.
+- Display: aspect-correct, integer scale or stretch; smooth or sharp.
+- Battery saves are written within 5 seconds of a change and on exit, through a temporary file and rename.
+
+## Controller mapping and remapping
+Works on plug-in through SDL3; hot-plugging mid-game pauses and resumes. Up to 4 players. Names below are positions on the 8BitDo (Xbox layout).
+
+| Pad | NES | SNES | Genesis | N64 | PSP |
+|---|---|---|---|---|---|
+| A (bottom) | A | B | B | A | Cross |
+| B (right) | - | A | C | - | Circle |
+| X (left) | B | Y | A | B | Square |
+| Y (top) | - | X | Y | - | Triangle |
+| LB / RB | - | L / R | X / Z | L / R | L / R |
+| LT | - | - | - | Z | - |
+| D-pad | D-pad | D-pad | D-pad | D-pad | D-pad |
+| Left stick | D-pad | D-pad | D-pad | Stick | Nub |
+| Right stick | - | - | - | C buttons | - |
+| View / Menu | Select / Start | Select / Start | Mode / Start | - / Start | Select / Start |
+
+Pause is **View + Menu held for 0.5 s**, or the Guide button where Windows passes it through.
+
+Remapping:
+- Choose a control, press the new button. Any button, trigger or stick direction can go to any control; one control can have several bindings.
+- If the button is already used, offer Swap, Use for both, or Cancel.
+- Three layers, most specific wins: this game, this system, default. Saved per controller model and per player.
+- Dead zone and sensitivity per stick, trigger threshold, invert axis, rumble strength, turbo per button.
+- Keyboard mapping uses the same screen. Pause hotkey is remappable but can't be left empty.
+- Live test view shows every input as it is pressed. Reset one control, one system, or everything.
+- Reachable from the library and from the pause menu; changes apply at once.
+- L4/R4 reportedly only copy other buttons inside the controller. If SDL does report them, they become bindable like any other.
+
+## RetroAchievements
+- Uses the official rcheevos library with a unique user agent, `RichEMU/<version>`.
+- Password goes only to RetroAchievements; only the returned token is kept, encrypted with Windows DPAPI.
+- Unlock pop-ups, progress, leaderboards, rich presence, and a trophy list per game with locked and unlocked badges.
+- Softcore only. Hardcore stays hidden until RetroAchievements approves the app.
+- Offline or failed login never stops a game from starting.
+
+## Desktop shortcuts
+"Create desktop shortcut" writes `<title>.lnk` with an icon made from the game's art. It opens fullscreen without showing the library; quitting returns to the desktop. If the ROM has moved, it says so and offers to locate it.
+
+## How it is made
+C# on .NET 10 (long-term support), Avalonia for the library, SDL3 for the player window, sound and controllers, SkiaSharp for the pause menu, SQLite for the library. Developed and tested on macOS. The Windows x64 build is made by GitHub Actions in the private `richemu` repository, as a self-contained folder, so nothing needs installing.
+
+## What can't be checked from this Mac
+The Windows build running, the real 8BitDo, the .lnk files and DPAPI. These go on a short checklist for the user's PC and are reported as unverified until then.
+
+## Left to the builder
+Screen layout and styling, and internal file layout.

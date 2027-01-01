@@ -1,0 +1,12 @@
+[submodule "third_party/ares"]
+	path = third_party/ares
+	url = https://github.com/ares-emulator/ares
+	shallow = true
+[submodule "third_party/ppsspp"]
+	path = third_party/ppsspp
+	url = https://github.com/hrydgard/ppsspp
+	shallow = true
+[submodule "third_party/rcheevos"]
+	path = third_party/rcheevos
+	url = https://github.com/RetroAchievements/rcheevos
+	shallow = true
