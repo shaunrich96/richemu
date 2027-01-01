@@ -127,7 +127,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (_menu.IsOpen || _controls.Waiting) UpdateMenu(now); else Play(now);
             if (_toasts.RemoveAll(t => now >= t.Until) > 0) _toastVersion++;
             Present();
-            if (_script?.Shot is { } file) SaveScreen(file);
+            if (_script?.Shot is { } file) SaveScreen(_renderer, file);
         }
         FinishUp();
     }
@@ -298,14 +298,15 @@ public sealed unsafe partial class PlayerHost : IDisposable
         SDL_RenderTexture(_renderer, _overlayTexture, null, null);
     }
 
-    private void SaveScreen(string file)
+    internal static void SaveScreen(SDL_Renderer* renderer, string file)
     {
-        int width, height;
-        SDL_GetWindowSizeInPixels(_window, &width, &height);
-        var surface = SDL_RenderReadPixels(_renderer, null);
+        var surface = SDL_RenderReadPixels(renderer, null);
         if (surface == null) return;
         var argb = SDL_ConvertSurface(surface, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888);
-        File.WriteAllBytes(file, Overlay.Png(new ReadOnlySpan<uint>((void*)argb->pixels, argb->w * argb->h), argb->w, argb->h, argb->w / (double)argb->h, 1280));
+        // Rows can be padded, so copy them one at a time.
+        var pixels = new uint[argb->w * argb->h];
+        for (int y = 0; y < argb->h; y++) new ReadOnlySpan<uint>((byte*)argb->pixels + y * argb->pitch, argb->w).CopyTo(pixels.AsSpan(y * argb->w));
+        File.WriteAllBytes(file, Overlay.Png(pixels, argb->w, argb->h, argb->w / (double)argb->h, 1280));
         SDL_DestroySurface(argb);
         SDL_DestroySurface(surface);
     }

@@ -65,6 +65,7 @@ public static unsafe class ControlsHost
                 SDL_SetRenderDrawColor(renderer, 0x2C, 0x4A, 0x52, 255);
                 SDL_RenderClear(renderer);
                 SDL_RenderTexture(renderer, texture, null, null);
+                if (script?.Shot is { } file) PlayerHost.SaveScreen(renderer, file);
                 SDL_RenderPresent(renderer);
             }
             SDL_DestroyRenderer(renderer);
