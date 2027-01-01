@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using RichEmu.Achievements;
 using RichEmu.Core;
+using RichEmu.Core.Discord;
 using RichEmu.Core.Input;
 using RichEmu.Core.Storage;
 using RichEmu.Library;
@@ -39,6 +40,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private AchievementService? _achievements;
     private string? _achievementsProblem;
     private AppSettings _settings;
+    private DiscordPresence? _discord;
 
     private SDL_Window* _window;
     private SDL_Renderer* _renderer;
@@ -109,6 +111,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         SynchronizationContext.SetSynchronizationContext(_context);
         OpenWindow();
         StartAchievements();
+        if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System));
         while (!_quit)
         {
             var now = _clock.Elapsed;
@@ -330,6 +333,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     public void Dispose()
     {
+        _discord?.Dispose();
         _achievements?.Dispose();
         _core.Dispose();
         _pads.Dispose();
