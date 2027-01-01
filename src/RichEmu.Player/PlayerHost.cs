@@ -128,14 +128,17 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
             if (_menu.IsOpen || _controls.Waiting) UpdateMenu(now); else Play(now);
             if (_toasts.RemoveAll(t => now >= t.Until) > 0) _toastVersion++;
+            long drawing = Stopwatch.GetTimestamp();
             Present();
+            _spent.Draw += Stopwatch.GetElapsedTime(drawing);
             if (_script?.Shot is { } file) SaveScreen(_renderer, file);
         }
         FinishUp();
         if (_script is not null) Console.Error.WriteLine(Timing);
     }
 
-    private string Timing => $"{_script!.Updates} screen updates in {_clock.Elapsed.TotalSeconds:0.0} s, longest gap {_script.LongestGap.TotalMilliseconds:0} ms, {_playedSeconds:0.0} s played";
+    private (TimeSpan Game, TimeSpan Sound, TimeSpan Save, TimeSpan Draw, TimeSpan Show) _spent;
+    private string Timing => $"{_script!.Updates} screen updates in {_clock.Elapsed.TotalSeconds:0.0} s, longest gap {_script.LongestGap.TotalMilliseconds:0} ms, {_playedSeconds:0.0} s played; game {_spent.Game.TotalMilliseconds:0}, sound {_spent.Sound.TotalMilliseconds:0}, save {_spent.Save.TotalMilliseconds:0}, draw {_spent.Draw.TotalMilliseconds:0} (of it showing {_spent.Show.TotalMilliseconds:0}) ms; {SDL_GetRendererName(_renderer)}, sound device {(_audio != null ? "yes" : "no")}";
 
     /// <summary>Quits, unless trophies would be lost; then the player decides.</summary>
     private void RequestQuit()
@@ -215,9 +218,13 @@ public sealed unsafe partial class PlayerHost : IDisposable
         if (time - _nextFrame > 0.25) _nextFrame = time; // after a stall, carry on rather than rush to catch up
         for (int ran = 0; _nextFrame <= time && ran < 4; ran++)
         {
+            long start = Stopwatch.GetTimestamp();
             _core.RunFrame(_input);
+            _spent.Game += Stopwatch.GetElapsedTime(start);
+            start = Stopwatch.GetTimestamp();
             _achievements?.DoFrame();
             PlaySound();
+            _spent.Sound += Stopwatch.GetElapsedTime(start);
             _nextFrame += length;
             _playedSeconds += length;
         }
@@ -227,7 +234,9 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (strong > 0 || weak > 0 || _rumbling) _pads.Rumble(pad.Player, strong, weak, Profile(pad.Guid, pad.Player).Settings.RumbleStrength);
             _rumbling = strong > 0 || weak > 0;
         }
+        long saving = Stopwatch.GetTimestamp();
         _autoSaver.Tick(now);
+        _spent.Save += Stopwatch.GetElapsedTime(saving);
         if (_autoSaver.Problem is not null && !_saveWarned) Show("Your progress can't be saved right now", "RichEMU will keep trying.", null);
         _saveWarned = _autoSaver.Problem is not null;
     }
@@ -277,7 +286,9 @@ public sealed unsafe partial class PlayerHost : IDisposable
             SDL_RenderTexture(_renderer, _picture, null, &target);
         }
         DrawOverlay(width, height);
+        long start = Stopwatch.GetTimestamp();
         SDL_RenderPresent(_renderer);
+        _spent.Show += Stopwatch.GetElapsedTime(start);
     }
     private int _toastVersion;
 
