@@ -258,7 +258,9 @@ jobs:
           for ($i = 0; $i -lt 90 -and -not (Test-Path shots\updated.png); $i++) { Start-Sleep 1 }
           Check (Test-Path shots\updated.png) "RichEMU opens again after updating itself"
           Check (-not (Test-Path "$app\engines\old.dll")) "RichEMU updated itself"
-          Check ((Get-ChildItem "$app\engines\*.dll").Count -eq (Get-ChildItem dist\RichEMU-win-x64\engines\*.dll).Count) "all engines are there after the update"
+          $missing = Compare-Object (Get-ChildItem dist\RichEMU-win-x64\engines -Name) (Get-ChildItem "$app\engines" -Name)
+          if ($missing) { Get-Process RichEMU* | Format-Table Name, Id, StartTime | Out-String; $missing | Out-String; Get-ChildItem "$app\engines" | Out-String }
+          Check (-not $missing) "all engines are there after the update"
           Check ((Get-Content "$updates\ready.json" -Raw) -match '"Tried":true') "the same update is not tried again by itself"
           Check (-not (Test-Path $desktop)) "an update leaves a deleted desktop icon deleted"
           Check (Test-Path $save) "RichEMU updating itself keeps saves"
