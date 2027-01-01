@@ -3,6 +3,8 @@ project(richemu_mgba C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(LIBMGBA_ONLY ON)
+# CMake 4 no longer accepts the minimum version mGBA 0.10 asks for.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 add_subdirectory(${RICHEMU_ENGINE_SOURCE} mgba EXCLUDE_FROM_ALL)
 add_library(richemu_mgba SHARED richemu_mgba.cpp)
 target_include_directories(richemu_mgba PRIVATE ../include ${RICHEMU_ENGINE_SOURCE}/include ${CMAKE_CURRENT_BINARY_DIR}/mgba/include)

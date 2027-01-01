@@ -18,3 +18,7 @@
 	path = third_party/melonDS
 	url = https://github.com/melonDS-emu/melonDS
 	shallow = true
+[submodule "third_party/pcsx_rearmed"]
+	path = third_party/pcsx_rearmed
+	url = https://github.com/notaz/pcsx_rearmed
+	shallow = true
