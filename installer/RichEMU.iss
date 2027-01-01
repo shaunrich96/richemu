@@ -57,10 +57,10 @@ Filename: "{app}\RichEMU.exe"; Flags: nowait; Check: Reopen
 ; A downloaded update that was never installed.
 Type: filesandordirs; Name: "{userappdata}\RichEMU\updates"
 
+; Saves, settings and artwork are in %APPDATA%\RichEMU. Uninstalling leaves them, so progress is never lost by accident.
+
 [Code]
 function Reopen: Boolean;
 begin
   Result := ExpandConstant('{param:REOPEN|0}') = '1';
 end;
-
-; Saves, settings and artwork are in %APPDATA%\RichEMU. Uninstalling leaves them, so progress is never lost by accident.
