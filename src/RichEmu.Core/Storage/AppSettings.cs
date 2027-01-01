@@ -25,6 +25,9 @@ public sealed record AppSettings
     /// <summary>Download new versions and install them when the library opens.</summary>
     public bool AutoUpdate { get; init; } = true;
 
+    /// <summary>What other players see when playing together. Empty means the computer's name.</summary>
+    public string PlayerName { get; init; } = "";
+
     public static AppSettings Load(string path)
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new() : new(); }

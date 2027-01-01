@@ -11,7 +11,7 @@ One Windows app that holds a person's NES, SNES, N64, PSP and Genesis games and 
 
 ## Non-goals
 - Finding or downloading games or BIOS files.
-- Online play; systems other than these five.
+- Play over the internet (playing together nearby was added on 2027-01-02, see below); systems other than these five.
 
 ## Anti-goals
 - A crash in a game must never take down the library or lose a save.
@@ -81,6 +81,15 @@ Remapping:
 - Unlock pop-ups, progress, rich presence, and a trophy list per game with locked and unlocked badges.
 - Softcore only. Hardcore stays hidden until RetroAchievements approves the app. Leaderboards come with it, because RetroAchievements turns them off in softcore.
 - Offline or failed login never stops a game from starting.
+
+## Playing together nearby
+- Asked for on 2027-01-02: co-op over a local network, and over Wi-Fi hardware directly, finding nearby devices by itself. One screen covers both.
+- Every device runs the game; the host decides each frame's input and guests follow. Chosen over streaming the host's picture, which would need a video encoder and add delay and blur. The cost is that everyone needs the same game file and the same engine version.
+- The host's own input has no added delay. A guest's delay adjusts itself to the connection.
+- Devices compare samples of the console's memory twice a second. If they ever differ, the host sends the whole state again.
+- Only the host saves, loads, restarts and earns trophies. A guest's own progress is never touched.
+- NES, SNES and Genesis: 2 players. N64: 4. PSP games need console-to-console wireless, which is a different feature. To allow another system, add it to `CoopGames` and to the engine test that checks it always behaves the same.
+- Wi-Fi Direct connections are only accepted after the host agrees on screen.
 
 ## Desktop shortcuts
 "Create desktop shortcut" writes `<title>.lnk` with an icon made from the game's art. It opens fullscreen without showing the library; quitting returns to the desktop. If the ROM has moved, it says so and offers to locate it.

@@ -12,6 +12,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RichEmu.Achievements;
+using RichEmu.Coop;
 using RichEmu.Core;
 using RichEmu.Core.Storage;
 using RichEmu.Library;
@@ -101,7 +102,7 @@ public sealed partial class LibraryWindow : Window
             _ = KeepUpdatedAsync();
             await ScanAsync();
         };
-        Closed += (_, _) => { _closing.Cancel(); _pads?.Dispose(); _account?.Dispose(); _updates.Dispose(); _metadata.Dispose(); _db.Dispose(); };
+        Closed += (_, _) => { _closing.Cancel(); StopLooking(); _directWifi?.Dispose(); _pads?.Dispose(); _account?.Dispose(); _updates.Dispose(); _metadata.Dispose(); _db.Dispose(); };
         try { _pads = new PadDriver(this); _pads.PadsChanged += ShowStatus; }
         catch (DllNotFoundException) { } // keyboard and mouse still work
         // Whatever goes wrong in the background is shown, never fatal: the library must stay open.
@@ -206,6 +207,7 @@ public sealed partial class LibraryWindow : Window
             Entry(ControlNames.Of(system), _all.Count(g => g.System == system), _shelf == Shelf.All && _system == system, () => Choose(Shelf.All, system));
         _rail.Children.Add(new Border { Height = 18 });
         void Tool(string name, Action open) { var b = Flat("rail", new TextBlock { Text = name, FontSize = 19 }, open); b.Tag = name; _rail.Children.Add(b); }
+        Tool("Join a nearby game", JoinGame);
         Tool("Controls", () => _ = Launch(["--controls"], null));
         Tool("Settings", ShowSettings);
         if (_updateReady is not null) Tool(UpdateButton, InstallUpdate);
@@ -289,7 +291,7 @@ public sealed partial class LibraryWindow : Window
             panel.Children.Add(Flat("play", "Find the file", () => Locate(game)));
         }
         else panel.Children.Add(Flat("play", "Play", () => Play(game)));
-        panel.Children.Add(new StackPanel
+        var actions = new StackPanel
         {
             Margin = new Thickness(-16, 0, 0, 0),
             Children =
@@ -299,7 +301,9 @@ public sealed partial class LibraryWindow : Window
                 Flat("plain", "Edit details", () => EditDetails(game)),
                 Flat("plain", "Fix a wrong match", () => FixMatch(game)),
             },
-        });
+        };
+        if (!game.Missing && CoopGames.Supports(game.System)) actions.Children.Insert(0, Flat("plain", "Play with someone nearby", () => HostGame(game)));
+        panel.Children.Add(actions);
 
         var facts = new Grid { ColumnDefinitions = new ColumnDefinitions("104,*") };
         void Fact(string name, string value)

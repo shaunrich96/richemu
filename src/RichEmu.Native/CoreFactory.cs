@@ -11,11 +11,10 @@ public static class CoreFactory
 
     public static string ResourceFolder => Path.Combine(EngineFolder, "resources");
 
-    public static IEmulatorCore Create(SystemId system)
-    {
-        string name = system == SystemId.Psp ? "richemu_ppsspp" : "richemu_ares";
-        return new NativeCore(system, LibraryPath(name));
-    }
+    public static IEmulatorCore Create(SystemId system) => new NativeCore(system, LibraryFor(system));
+
+    /// <summary>The engine file that runs a system's games.</summary>
+    public static string LibraryFor(SystemId system) => LibraryPath(system == SystemId.Psp ? "richemu_ppsspp" : "richemu_ares");
 
     public static string LibraryPath(string name) => Path.Combine(EngineFolder,
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".dll" : $"lib{name}.dylib");

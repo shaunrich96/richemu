@@ -22,6 +22,13 @@ public sealed class TestScript
     public TimeSpan LongestGap { get; private set; }
     public int Updates { get; private set; }
 
+    /// <summary>Tells an automated check how it went. A game started by the library has no console, so the result can also go to a file.</summary>
+    public static void Report(string text)
+    {
+        Console.Error.WriteLine(text);
+        if (Environment.GetEnvironmentVariable("RICHEMU_TEST_REPORT") is { Length: > 0 } file) File.AppendAllText(file, text + "\n");
+    }
+
     public static TestScript? FromEnvironment()
     {
         string? text = Environment.GetEnvironmentVariable("RICHEMU_TEST_SCRIPT");
