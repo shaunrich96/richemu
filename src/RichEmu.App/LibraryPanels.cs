@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RichEmu.Achievements;
 using RichEmu.Core;
+using RichEmu.Core.Discord;
 using RichEmu.Core.Storage;
 using RichEmu.Library;
 
@@ -79,6 +80,7 @@ public sealed partial class LibraryWindow
         if (_db.Folders.Count > 0) folders.Children.Add(Note("Removing a folder keeps its games in the library. Nothing is deleted from your computer."));
 
         OpenOverlay("Settings",
+        [
             Head("Game folders"), folders, Flat("play", "Add a game folder", AddFolder), Flat("plain", "Look for new games now", () => { CloseOverlay(); _ = ScanAsync(); }),
             Head("RetroAchievements"), AccountPanel(),
             Head("Picture"),
@@ -90,8 +92,11 @@ public sealed partial class LibraryWindow
             Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
+            .. DiscordPresence.Available ? [Head("Discord"), Choice("Show the game I'm playing on my Discord profile", [("Yes", true), ("No", false)], settings.ShowOnDiscord, v => Keep(s => s with { ShowOnDiscord = v })),
+                Note("The Discord app has to be open on this computer. A change counts from the next game you start.")] : Array.Empty<Control>(),
             Head("Updates"), UpdatePanel(settings.AutoUpdate, v => Keep(s => s with { AutoUpdate = v })),
-            Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay));
+            Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay),
+        ]);
     }
 
     private static string Credits => $"""
