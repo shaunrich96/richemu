@@ -23,6 +23,25 @@
     <ProjectReference Include="../RichEmu.Library/RichEmu.Library.csproj" />
     <ProjectReference Include="../RichEmu.Achievements/RichEmu.Achievements.csproj" />
     <ProjectReference Include="../RichEmu.Player/RichEmu.Player.csproj" />
+    <ProjectReference Include="../RichEmu.Coop/RichEmu.Coop.csproj" />
   </ItemGroup>
+
+  <!-- Wi-Fi Direct needs Windows' own libraries, which the rest of the app does without. It is built separately and goes in a folder of its own. -->
+  <PropertyGroup>
+    <ForWindows Condition="$(RuntimeIdentifier.StartsWith('win')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))">true</ForWindows>
+  </PropertyGroup>
+  <Target Name="BuildWifiDirect" Condition="'$(ForWindows)' == 'true'">
+    <MSBuild Projects="../RichEmu.WifiDirect/RichEmu.WifiDirect.csproj" Targets="Restore" Properties="Configuration=$(Configuration);ForRestore=1" RemoveProperties="RuntimeIdentifier;SelfContained;PublishDir;OutDir;_IsPublishing" />
+    <MSBuild Projects="../RichEmu.WifiDirect/RichEmu.WifiDirect.csproj" Targets="Build" Properties="Configuration=$(Configuration)" RemoveProperties="RuntimeIdentifier;SelfContained;PublishDir;OutDir;_IsPublishing" />
+    <ItemGroup>
+      <WifiDirectFile Include="../RichEmu.WifiDirect/bin/$(Configuration)/net10.0-windows10.0.19041.0/*.dll" Exclude="../RichEmu.WifiDirect/bin/**/RichEmu.Co*.dll" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CopyWifiDirect" AfterTargets="Build" DependsOnTargets="BuildWifiDirect" Condition="'$(ForWindows)' == 'true'">
+    <Copy SourceFiles="@(WifiDirectFile)" DestinationFolder="$(OutDir)wifi" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishWifiDirect" AfterTargets="Publish" DependsOnTargets="BuildWifiDirect" Condition="'$(ForWindows)' == 'true'">
+    <Copy SourceFiles="@(WifiDirectFile)" DestinationFolder="$(PublishDir)wifi" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

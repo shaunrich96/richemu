@@ -23,6 +23,7 @@ public sealed partial class LibraryWindow
 
     private void OpenOverlay(string title, params Control[] content)
     {
+        StopLooking();
         if (!_overlay.IsVisible) _focusBeforeOverlay = FocusManager?.GetFocusedElement();
         var panel = new StackPanel { Spacing = 14, Margin = new Thickness(34, 28, 34, 32) };
         panel.Children.Add(new TextBlock { Text = title, FontSize = 32, FontWeight = FontWeight.Bold });
@@ -41,6 +42,7 @@ public sealed partial class LibraryWindow
 
     private void CloseOverlay()
     {
+        StopLooking();
         _overlay.IsVisible = false;
         _overlay.Children.Clear();
         if (_focusBeforeOverlay is Visual { IsEffectivelyVisible: true } && _focusBeforeOverlay is not GameTile) _focusBeforeOverlay.Focus(NavigationMethod.Directional); else FocusSelected();
@@ -94,6 +96,7 @@ public sealed partial class LibraryWindow
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             .. DiscordPresence.Available ? [Head("Discord"), Choice("Show the game I'm playing on my Discord profile", [("Yes", true), ("No", false)], settings.ShowOnDiscord, v => Keep(s => s with { ShowOnDiscord = v })),
                 Note("The Discord app has to be open on this computer. A change counts from the next game you start.")] : Array.Empty<Control>(),
+            Head("Playing together"), NameField(),
             Head("Updates"), UpdatePanel(settings.AutoUpdate, v => Keep(s => s with { AutoUpdate = v })),
             Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay),
         ]);
@@ -102,6 +105,7 @@ public sealed partial class LibraryWindow
     private static string Credits => $"""
         RichEMU {Program.Version}
         NES, SNES, Genesis and Nintendo 64 games run on ares (ISC license). PSP games run on PPSSPP (GPL 2.0 or later), so RichEMU as a whole is under the GPL and its source code must be offered to anyone you give it to.
+        Playing together uses LiteNetLib (MIT license).
         Trophies by RetroAchievements (rcheevos, MIT license).
         Game names and details from libretro-database (CC BY-SA 4.0), artwork from the libretro thumbnails project, descriptions from Wikipedia (CC BY-SA 4.0).
         The full licenses are in the licenses folder.
@@ -224,6 +228,9 @@ public sealed partial class LibraryWindow
     {
         if (Environment.GetEnvironmentVariable("RICHEMU_APP_SCRIPT") is not { Length: > 0 } script) return;
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        // A button can be named by any text on it.
+        static bool Named(Button button, string name) => Equals(button.Tag, name) || Equals(button.Content, name)
+            || button.Content is Panel panel && panel.Children.OfType<TextBlock>().Any(t => t.Text?.Contains(name) == true);
         foreach (string step in script.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             int colon = step.IndexOf(':');
@@ -233,7 +240,11 @@ public sealed partial class LibraryWindow
             switch (parts[0])
             {
                 case "key": PadDriver.Press(this, Enum.Parse<Key>(parts[1])); break;
-                case "click": this.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Tag, parts[1]) || Equals(b.Content, parts[1])).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); break;
+                case "click": this.GetVisualDescendants().OfType<Button>().First(b => Named(b, parts[1])).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); break;
+                case "wait": // for a button to appear and be usable, for at most 30 seconds
+                    for (int i = 0; i < 300 && !this.GetVisualDescendants().OfType<Button>().Any(b => b.IsEnabled && Named(b, parts[1])); i++) await Task.Delay(100);
+                    break;
+                case "words": File.WriteAllLines(parts[1], this.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")); break;
                 case "text": _search.Text = parts[1]; break;
                 case "folder": _db.AddFolder(parts[1]); await ScanAsync(); break;
                 case "shot":

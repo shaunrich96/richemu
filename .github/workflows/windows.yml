@@ -176,6 +176,9 @@ jobs:
       - name: Show a game on Discord
         shell: pwsh
         run: ./tests/discord-stand-in.ps1 dist/RichEMU-win-x64/RichEMU.exe roms/Nes.nes
+      - name: Play together with a second copy
+        shell: pwsh
+        run: ./tests/play-together.ps1 dist/RichEMU-win-x64/RichEMU.exe roms
       - name: Build the installer
         shell: pwsh
         run: |

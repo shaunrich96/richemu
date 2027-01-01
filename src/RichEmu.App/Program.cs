@@ -65,9 +65,9 @@ public static class Program
     private static int Play(Game? game, StartOptions options, string? notFound)
     {
         string? problem = game is null ? notFound ?? "This file is not a game RichEMU can play."
-            : PlayerHost.Run(new PlayRequest(game, AppPaths.Default, Version, options.Windowed));
+            : PlayerHost.Run(new PlayRequest(game, AppPaths.Default, Version, options.Windowed, Coop: options.Coop));
         if (problem is null) return 0;
-        Console.Error.WriteLine(problem);
+        TestScript.Report(problem);
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_SCRIPT") is null) PlayerHost.ShowError("RichEMU", problem);
         return 1;
     }
