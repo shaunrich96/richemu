@@ -98,9 +98,10 @@ public sealed partial class LibraryWindow : Window
             if (StartWithMissing is { } missing) { _db.SetMissing(missing, true); Reload(); _selected = _all.FirstOrDefault(g => g.Id == missing); ShowDetails(); SayBriefly($"{_selected?.Title} has moved. Choose Find the file."); }
             FocusSelected();
             RunTestScript();
+            _ = KeepUpdatedAsync();
             await ScanAsync();
         };
-        Closed += (_, _) => { _closing.Cancel(); _pads?.Dispose(); _account?.Dispose(); _metadata.Dispose(); _db.Dispose(); };
+        Closed += (_, _) => { _closing.Cancel(); _pads?.Dispose(); _account?.Dispose(); _updates.Dispose(); _metadata.Dispose(); _db.Dispose(); };
         try { _pads = new PadDriver(this); _pads.PadsChanged += ShowStatus; }
         catch (DllNotFoundException) { } // keyboard and mouse still work
         // Whatever goes wrong in the background is shown, never fatal: the library must stay open.
@@ -207,6 +208,7 @@ public sealed partial class LibraryWindow : Window
         void Tool(string name, Action open) { var b = Flat("rail", new TextBlock { Text = name, FontSize = 19 }, open); b.Tag = name; _rail.Children.Add(b); }
         Tool("Controls", () => _ = Launch(["--controls"], null));
         Tool("Settings", ShowSettings);
+        if (_updateReady is not null) Tool(UpdateButton, InstallUpdate);
     }
 
     private void FillRows()

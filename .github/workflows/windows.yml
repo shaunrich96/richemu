@@ -103,10 +103,17 @@ jobs:
           pattern: engine-*
           merge-multiple: true
           path: build/native/win-x64
+      # Every build gets a higher number than the one before, which is how installed copies see that it is newer.
+      # The first two parts come from Directory.Build.props.
+      - name: Number this version
+        shell: pwsh
+        run: |
+          $base = [version]([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          "RICHEMU_VERSION=$($base.Major).$($base.Minor).${{ github.run_number }}" | Tee-Object -Append $env:GITHUB_ENV
       - name: Publish
         shell: bash
         run: |
-          dotnet publish src/RichEmu.App -c Release -r win-x64 --self-contained -o dist/RichEMU-win-x64
+          dotnet publish src/RichEmu.App -c Release -r win-x64 --self-contained -p:Version=$RICHEMU_VERSION -o dist/RichEMU-win-x64
           cp -r build/native/win-x64 dist/RichEMU-win-x64/engines
           cp -r licenses dist/RichEMU-win-x64/licenses
           cp docs/windows-checklist.md dist/RichEMU-win-x64/
@@ -167,8 +174,7 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Select-Object -Last 3 }
-          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
-          & $iscc /Qp "/DAppVersion=$version" "/DSource=$PWD\dist\RichEMU-win-x64" installer\RichEMU.iss
+          & $iscc /Qp "/DAppVersion=$env:RICHEMU_VERSION" "/DSource=$PWD\dist\RichEMU-win-x64" installer\RichEMU.iss
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem dist\*.exe | ForEach-Object { "{0} {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
       - name: Install, play, update and uninstall
@@ -196,11 +202,44 @@ jobs:
           Install
           Check (-not (Test-Path "$app\engines\old.dll")) "an update clears old engine files"
           Check (Test-Path $save) "an update keeps saves"
+
+          # RichEMU updating itself: a newer version has been downloaded and waits.
+          $updates = "$env:APPDATA\RichEMU\updates"
+          New-Item $updates -ItemType Directory -Force | Out-Null
+          Copy-Item $setup "$updates\RichEMU-Setup-99.0.0.exe"
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+          Set-Content "$updates\ready.json" "{`"Version`":`"99.0.0`",`"Sha256`":`"$hash`",`"Tried`":false}"
+          Set-Content "$app\engines\old.dll" "left over"
+          Remove-Item $desktop
+          $env:RICHEMU_TEST_SCRIPT = "1500:expect game; 12000:quit"
+          $game = Start-Process "$app\RichEMU.exe" "--play-file `"$PWD\roms\Nes.nes`" --windowed" -PassThru
+          $null = $game.Handle
+          Start-Sleep 2
+          Remove-Item Env:RICHEMU_TEST_SCRIPT
+          $env:RICHEMU_APP_SCRIPT = "2000:quit"
+          $p = Start-Process "$app\RichEMU.exe" -PassThru; $p.WaitForExit(30000) | Out-Null
+          Check (-not $game.HasExited -and (Test-Path "$app\engines\old.dll")) "an update waits while a game is open"
+          $game.WaitForExit(30000) | Out-Null
+          Check ($game.ExitCode -eq 0) "the game was not disturbed"
+          # The updated program proves it was opened again by leaving a picture.
+          $env:RICHEMU_APP_SCRIPT = "2000:shot $PWD\shots\updated.png; 2500:quit"
+          Start-Process "$app\RichEMU.exe"
+          for ($i = 0; $i -lt 90 -and -not (Test-Path shots\updated.png); $i++) { Start-Sleep 1 }
+          Check (Test-Path shots\updated.png) "RichEMU opens again after updating itself"
+          Check (-not (Test-Path "$app\engines\old.dll")) "RichEMU updated itself"
+          Check ((Get-ChildItem "$app\engines\*.dll").Count -eq 3) "all three engines are there after the update"
+          Check ((Get-Content "$updates\ready.json" -Raw) -match '"Tried":true') "the same update is not tried again by itself"
+          Check (-not (Test-Path $desktop)) "an update leaves a deleted desktop icon deleted"
+          Check (Test-Path $save) "RichEMU updating itself keeps saves"
+          Remove-Item Env:RICHEMU_APP_SCRIPT
+          for ($i = 0; $i -lt 30 -and (Get-Process RichEMU -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+
           Start-Process "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
           for ($i = 0; $i -lt 30 -and (Test-Path "$app\RichEMU.exe"); $i++) { Start-Sleep 1 }
           Check (-not (Test-Path "$app\RichEMU.exe")) "uninstall removes the program"
           Check (-not (Test-Path $menu) -and -not (Test-Path $desktop)) "uninstall removes its shortcuts"
           Check (Test-Path $save) "uninstall keeps saves"
+          Check (-not (Test-Path $updates)) "uninstall removes a downloaded update"
       - uses: actions/upload-artifact@v4
         with:
           name: RichEMU-Setup
@@ -215,3 +254,26 @@ jobs:
         with:
           name: RichEMU-win-x64
           path: dist/RichEMU-win-x64
+  # Installed copies look for the newest release, so every change on main that passes everything above reaches them.
+  release:
+    needs: [test, package]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RichEMU-Setup
+      - name: Publish the release
+        run: |
+          setup=$(ls RichEMU-Setup-*.exe)
+          tag=v${setup#RichEMU-Setup-}; tag=${tag%.exe}
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then echo "$tag is already published"; exit 0; fi
+          # A draft left by an interrupted run.
+          gh release delete "$tag" --yes 2>/dev/null || true
+          gh release create "$tag" "$setup" --target "$GITHUB_SHA" --title "RichEMU ${tag#v}" --generate-notes --latest

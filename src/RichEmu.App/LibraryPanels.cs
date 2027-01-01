@@ -90,6 +90,7 @@ public sealed partial class LibraryWindow
             Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
+            Head("Updates"), UpdatePanel(settings.AutoUpdate, v => Keep(s => s with { AutoUpdate = v })),
             Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay));
     }
 

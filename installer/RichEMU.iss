@@ -25,7 +25,9 @@ UninstallDisplayIcon={app}\RichEMU.exe
 WizardStyle=modern
 WizardImageFile=side.bmp
 DisableWelcomePage=no
-; Lets an update replace files while RichEMU is open.
+; Every open RichEMU holds this mutex. Setup waits for it, so an update never closes a running game.
+AppMutex=RichEMU-Running
+; Offers to close anything else that is using RichEMU's files.
 CloseApplications=yes
 
 [Messages]
@@ -48,5 +50,17 @@ Name: "{autodesktop}\RichEMU"; Filename: "{app}\RichEMU.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\RichEMU.exe"; Description: "Open RichEMU"; Flags: nowait postinstall skipifsilent
+; When RichEMU updated itself, open it again.
+Filename: "{app}\RichEMU.exe"; Flags: nowait; Check: Reopen
+
+[UninstallDelete]
+; A downloaded update that was never installed.
+Type: filesandordirs; Name: "{userappdata}\RichEMU\updates"
+
+[Code]
+function Reopen: Boolean;
+begin
+  Result := ExpandConstant('{param:REOPEN|0}') = '1';
+end;
 
 ; Saves, settings and artwork are in %APPDATA%\RichEMU. Uninstalling leaves them, so progress is never lost by accident.
