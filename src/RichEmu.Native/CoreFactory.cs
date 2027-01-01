@@ -14,7 +14,9 @@ public static class CoreFactory
     public static IEmulatorCore Create(SystemId system)
     {
         string name = system == SystemId.Psp ? "richemu_ppsspp" : "richemu_ares";
-        string file = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".dll" : $"lib{name}.dylib";
-        return new NativeCore(system, Path.Combine(EngineFolder, file));
+        return new NativeCore(system, LibraryPath(name));
     }
+
+    public static string LibraryPath(string name) => Path.Combine(EngineFolder,
+        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".dll" : $"lib{name}.dylib");
 }

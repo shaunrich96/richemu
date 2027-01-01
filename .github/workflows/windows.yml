@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [ares, ppsspp]
+        name: [ares, ppsspp, achievements]
     env:
       RICHEMU_RELEASE: "1"
       RICHEMU_JOBS: "4"
@@ -25,7 +25,9 @@ jobs:
       - name: Fetch engine sources
         shell: bash
         run: |
-          git submodule update --init --depth 1 third_party/${{ matrix.name }}
+          folder=${{ matrix.name }}
+          [ "$folder" = achievements ] && folder=rcheevos
+          git submodule update --init --depth 1 third_party/$folder
           if [ "${{ matrix.name }}" = ppsspp ]; then
             cd third_party/ppsspp
             git submodule update --init --depth 1 --jobs 8 libretro/libretro-common ext/armips ext/glslang \
@@ -51,7 +53,7 @@ jobs:
             "$clang" --version
             python native/build.py ares -G Ninja "-DCMAKE_C_COMPILER=$clang" "-DCMAKE_CXX_COMPILER=$clang" -DARES_UNITY_CORES=ON
           else
-            python native/build.py ppsspp -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+            python native/build.py ${{ matrix.name }} -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           fi
       - uses: actions/upload-artifact@v4
         with:

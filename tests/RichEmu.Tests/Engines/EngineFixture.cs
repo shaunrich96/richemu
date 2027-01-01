@@ -28,6 +28,9 @@ public sealed class TempFolder : IDisposable
 
 public static class Engine
 {
+    /// <summary>Reading this makes sure the engine folder is set.</summary>
+    public static string Folder => CoreFactory.EngineFolder;
+
     static Engine()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);

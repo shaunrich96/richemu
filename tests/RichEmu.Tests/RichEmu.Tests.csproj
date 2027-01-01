@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\RichEmu.Core\RichEmu.Core.csproj" />
     <ProjectReference Include="..\..\src\RichEmu.Native\RichEmu.Native.csproj" />
     <ProjectReference Include="..\..\src\RichEmu.Library\RichEmu.Library.csproj" />
+    <ProjectReference Include="..\..\src\RichEmu.Achievements\RichEmu.Achievements.csproj" />
   </ItemGroup>
 
 </Project>

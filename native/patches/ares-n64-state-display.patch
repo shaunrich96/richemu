@@ -1,0 +1,15 @@
+diff --git a/ares/n64/system/serialization.cpp b/ares/n64/system/serialization.cpp
+index b72e453..328767d 100644
+--- a/ares/n64/system/serialization.cpp
++++ b/ares/n64/system/serialization.cpp
+@@ -33,6 +33,10 @@ auto System::unserialize(serializer& s) -> bool {
+ 
+   if(synchronize) power(/* reset = */ false);
+   serialize(s, synchronize);
++  #if defined(VULKAN)
++  //RichEMU: the renderer keeps its own copy of the display registers, which a state does not contain.
++  if(vulkan.enable) for(u32 index : range(14)) if(index != 4) vulkan.writeWord(index, vi.readWord(index << 2, cpu));
++  #endif
+   return true;
+ }
+ 

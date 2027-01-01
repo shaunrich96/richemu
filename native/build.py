@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds a RichEMU engine library from the pinned sources plus our patches.
 
-usage: build.py ares|ppsspp [extra cmake options]
+usage: build.py ares|ppsspp|achievements [extra cmake options]
 The submodule itself is never modified: a copy in build/ is patched and compiled.
 """
 import json, os, platform, shutil, subprocess, sys
@@ -103,5 +103,12 @@ def build_ppsspp(extra):
     shutil.copytree(source / "assets", dist / "resources/ppsspp", dirs_exist_ok=True, ignore=skip)
 
 
+def build_achievements(extra):
+    out = ROOT / "build/achievements"
+    run("cmake", "-S", ROOT / "native/achievements", "-B", out, "-DCMAKE_BUILD_TYPE=Release", *extra)
+    run("cmake", "--build", out, "--config", "Release", "--parallel", JOBS)
+    publish(out, "richemu_achievements")
+
+
 if __name__ == "__main__":
-    {"ares": build_ares, "ppsspp": build_ppsspp}[sys.argv[1]](sys.argv[2:])
+    {"ares": build_ares, "ppsspp": build_ppsspp, "achievements": build_achievements}[sys.argv[1]](sys.argv[2:])
