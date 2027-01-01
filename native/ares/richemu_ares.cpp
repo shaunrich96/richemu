@@ -379,6 +379,8 @@ void rich_unload(void) {
 void rich_reset(void) { if(host.root) host.root->power(true); }
 void rich_run_frame(void) { if(host.root) host.root->run(); }
 
+int rich_status(void) { return host.root ? 0 : 2; }
+
 double rich_frame_rate(void) { return host.refresh; }
 int rich_sample_rate(void) { return SampleRate; }
 

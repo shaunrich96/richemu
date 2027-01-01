@@ -33,7 +33,7 @@ public static class PspTestDisc
         return [.. header, .. index.ToArray(), .. keys.ToArray(), .. values.ToArray()];
     }
 
-    public static byte[] Iso(string serial, string title)
+    public static byte[] Iso(string serial, string title, bool withProgram = false)
     {
         const int s = 2048;
         var disc = new byte[24 * s];
@@ -55,6 +55,13 @@ public static class PspTestDisc
         Record("PSP_GAME", 19, s, true).CopyTo(disc, 18 * s);
         byte[] a = Record("PARAM.SFO", 20, sfo.Length, false), b = Record("ICON0.PNG", 21, Icon.Length, false);
         a.CopyTo(disc, 19 * s); b.CopyTo(disc, 19 * s + a.Length);
+        if (withProgram)
+        {
+            Record("SYSDIR", 22, s, true).CopyTo(disc, 19 * s + a.Length + b.Length);
+            Record("EBOOT.BIN", 23, 1000, false).CopyTo(disc, 22 * s);
+            for (int i = 0; i < 1000; i++) disc[23 * s + i] = (byte)(i * 7);
+            BinaryPrimitives.WriteInt32LittleEndian(disc.AsSpan(16 * s + 80), 24);
+        }
         sfo.CopyTo(disc, 20 * s); Icon.CopyTo(disc, 21 * s);
         return disc;
     }

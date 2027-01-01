@@ -49,6 +49,8 @@ RICH_API int rich_load(int system, const char* rom_path, const uint8_t* save, si
 RICH_API void rich_unload(void);
 RICH_API void rich_reset(void);
 RICH_API void rich_run_frame(void);
+/* 0 running, 1 the game closed itself, 2 it crashed. */
+RICH_API int rich_status(void);
 
 RICH_API double rich_frame_rate(void);
 RICH_API int rich_sample_rate(void);

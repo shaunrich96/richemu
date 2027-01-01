@@ -34,7 +34,7 @@ public sealed class FakeServer : IDisposable
                 string body = await new StreamReader(context.Request.InputStream).ReadToEndAsync();
                 Requests.Enqueue(body);
                 Agents.Enqueue(context.Request.UserAgent ?? "");
-                byte[] answer = Encoding.UTF8.GetBytes(Answer(body));
+                byte[] answer = Down ? [] : Encoding.UTF8.GetBytes(Answer(body));
                 context.Response.StatusCode = Down ? 503 : body.Contains("p=wrong") ? 401 : 200;
                 context.Response.OutputStream.Write(answer);
                 context.Response.Close();
@@ -79,7 +79,7 @@ public sealed class AchievementTests : IDisposable
     {
         _ = Engine.Folder;
         _accounts = new AccountStore(AccountFile);
-        _service = new AchievementService(_accounts, "1.2.3", _server.Url);
+        _service = new AchievementService(_accounts, "1.2.3", _server.Url, RichEmu.Library.PspFiles.OpenDisc);
         _service.Noticed += _notices.Add;
     }
     private string AccountFile => Path.Combine(_folder.Path, "account.bin");
@@ -148,6 +148,63 @@ public sealed class AchievementTests : IDisposable
         Assert.Contains("h=0", award); // softcore
         Assert.True(_service.Trophies().Single(t => t.Title == "Counter").Unlocked);
         Assert.Equal("Playing the test", _service.RichPresence);
+    }
+
+    [Fact]
+    public void Knows_when_a_trophy_has_not_been_sent_yet()
+    {
+        Wait(_service.LoginAsync("Player", "p"));
+        using var core = StartGame(out _);
+        Assert.Equal(0, _service.Unsent);
+        _server.Down = true;
+        for (int i = 0; i < 100; i++) { core.Run(1); _service.DoFrame(); }
+        Until(() => _service.Unsent == 1);
+        _server.Down = false;
+        for (int i = 0; i < 2400 && _service.Unsent > 0; i++) { _service.Idle(); Thread.Sleep(5); }
+        Assert.Equal(0, _service.Unsent);
+    }
+
+    [Fact]
+    public void A_problem_while_showing_a_trophy_is_an_ordinary_error()
+    {
+        Wait(_service.LoginAsync("Player", "p"));
+        using var core = StartGame(out _);
+        _service.Noticed += _ => throw new IOException("disk full"); // must not pass through native code
+        Assert.Throws<IOException>(() => { for (int i = 0; i < 100; i++) { core.Run(1); _service.DoFrame(); } });
+        core.Run(1);
+    }
+
+    [Fact]
+    public void Compressed_psp_discs_are_recognized()
+    {
+        string path = _folder.File("game.cso", Library.PspTestDisc.Cso(Library.PspTestDisc.Iso("ULUS10041", "x", withProgram: true)));
+        using var service = Engine.Open(SystemId.Nes, _folder.File("game.nes", NesTestRom.Build()), _folder);
+        Wait(_service.LoginAsync("Player", "p"));
+        Wait(_service.LoadGameAsync(new PretendPsp(service), path, null));
+        string asked = _server.Requests.Last(r => r.Contains("r=achievementsets"));
+        string plain = _folder.File("game.iso", Library.PspTestDisc.Iso("ULUS10041", "x", withProgram: true));
+        Wait(_service.LoadGameAsync(new PretendPsp(service), plain, null));
+        Assert.Equal(asked, _server.Requests.Last(r => r.Contains("r=achievementsets")));
+        Assert.Matches("m=[0-9a-f]{32}", asked);
+    }
+
+    private sealed class PretendPsp(IEmulatorCore core) : IEmulatorCore
+    {
+        public SystemId System => SystemId.Psp;
+        public double FramesPerSecond => core.FramesPerSecond;
+        public int SampleRate => core.SampleRate;
+        public GameStatus Status => core.Status;
+        public void Load(string romPath, CorePaths paths, ReadOnlySpan<byte> save) { }
+        public void RunFrame(IInputState input) { }
+        public VideoFrame Video => core.Video;
+        public int ReadAudio(Span<short> stereo) => 0;
+        public (ushort Strong, ushort Weak) Rumble(int player) => default;
+        public byte[] SaveState() => [];
+        public void LoadState(ReadOnlySpan<byte> state) { }
+        public byte[] GetSave() => [];
+        public int ReadMemory(uint address, Span<byte> destination) => core.ReadMemory(address, destination);
+        public void Reset() { }
+        public void Dispose() { }
     }
 
     [Fact]

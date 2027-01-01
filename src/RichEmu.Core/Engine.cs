@@ -9,6 +9,8 @@ public enum EmuButton
     CUp, CDown, CLeft, CRight, Cross, Circle, Square, Triangle,
 }
 
+public enum GameStatus { Running, Ended, Crashed }
+
 public interface IInputState
 {
     bool Button(int player, EmuButton button);
@@ -39,6 +41,8 @@ public interface IEmulatorCore : IDisposable
     SystemId System { get; }
     double FramesPerSecond { get; }
     int SampleRate { get; }
+    /// <summary>PSP games can close themselves, and any engine can hit something it not run.</summary>
+    GameStatus Status { get; }
     void Load(string romPath, CorePaths paths, ReadOnlySpan<byte> save);
     void RunFrame(IInputState input);
     VideoFrame Video { get; }

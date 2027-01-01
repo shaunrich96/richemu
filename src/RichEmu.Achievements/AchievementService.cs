@@ -23,6 +23,11 @@ public sealed class AchievementService : IDisposable
     private readonly HttpClient _http;
     private readonly ConcurrentQueue<Action> _replies = new();
     private readonly Dictionary<int, TaskCompletionSource<string?>> _waiting = [];
+    private readonly Queue<Notice> _notices = new();
+    private readonly HashSet<string> _unsent = [];
+    private readonly Dictionary<nint, Stream> _files = [];
+    private readonly Func<string, Stream> _openFile;
+    private nint _nextFile;
     private readonly AccountStore _accounts;
     private int _nextRequest;
     private IEmulatorCore? _core;
@@ -32,11 +37,17 @@ public sealed class AchievementService : IDisposable
     public event Action<Notice>? Noticed;
     public AccountInfo? Account { get; private set; }
     public bool GameLoaded { get; private set; }
+    /// <summary>Trophies earned here that RetroAchievements hasn't confirmed yet. They are lost if the program closes.</summary>
+    public int Unsent => _unsent.Count;
+    /// <summary>True if the last request failed because the site or the connection was down.</summary>
+    public bool Offline { get; private set; }
+    public bool HasSavedLogin => _accounts.Load() is not null;
 
-    public AchievementService(AccountStore accounts, string version, string? host = null)
+    public AchievementService(AccountStore accounts, string version, string? host = null, Func<string, Stream>? openFile = null)
     {
         if (_open is not null) throw new InvalidOperationException("Achievements are already running in this process.");
         _accounts = accounts;
+        _openFile = openFile ?? File.OpenRead;
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         Native.Load();
         _open = this;
@@ -90,6 +101,7 @@ public sealed class AchievementService : IDisposable
     {
         Deliver();
         if (GameLoaded) Native.Frame();
+        Announce();
     }
 
     /// <summary>Call regularly while paused, so logins and pending unlocks still go through.</summary>
@@ -97,6 +109,7 @@ public sealed class AchievementService : IDisposable
     {
         Deliver();
         Native.Idle();
+        Announce();
     }
 
     public unsafe void Reset() => Native.Reset();
@@ -141,8 +154,12 @@ public sealed class AchievementService : IDisposable
         Native.Close();
         _http.Dispose();
         foreach (var task in _waiting.Values) task.TrySetResult("Closed.");
+        foreach (var file in _files.Values) file.Dispose();
         _open = null;
     }
+
+    // Handlers run here, after native code has returned: an error in one must not pass through it.
+    private void Announce() { while (_notices.TryDequeue(out var notice)) Noticed?.Invoke(notice); }
 
     private void Deliver() { while (_replies.TryDequeue(out var reply)) reply(); }
 
@@ -184,12 +201,19 @@ public sealed class AchievementService : IDisposable
         {
             status = -2; // tells rcheevos to try again later
         }
-        _replies.Enqueue(() => SendReply(replyTo, body, status));
+        _replies.Enqueue(() =>
+        {
+            // These are the answers rcheevos tries again after; anything else is final.
+            Offline = status is < 0 or 408 or 429 or >= 500;
+            if (!Offline && TrophyIn(post) is { } settled) _unsent.Remove(settled);
+            SendReply(replyTo, body, status);
+        });
     }
 
     private static unsafe string OpenClient(string host)
     {
         fixed (byte* h = Utf8(host)) Native.Open(&OnRead, &OnRequest, &OnDone, &OnEvent, h);
+        Native.SetFiles(&OnFileOpen, &OnFileSeek, &OnFileTell, &OnFileRead, &OnFileClose);
         var clause = stackalloc byte[128];
         Native.UserAgent(clause, 128);
         return Text(clause);
@@ -205,6 +229,10 @@ public sealed class AchievementService : IDisposable
         fixed (byte* p = Utf8(path), c = content) Native.LoadGame(id, (int)system, p, c, (nuint)(content?.Length ?? 0));
     }
 
+    /// <summary>Identifies the trophy an unlock request is for, or null for any other request.</summary>
+    private static string? TrophyIn(string? post) =>
+        post is not null && post.Contains("r=awardachievement") ? post.Split('&').FirstOrDefault(p => p.StartsWith("a=")) : null;
+
     private static unsafe void SendReply(nint replyTo, byte[] body, int status)
     {
         fixed (byte* b = body.Length > 0 ? body : [0]) Native.Reply(replyTo, b, (nuint)body.Length, status);
@@ -215,8 +243,39 @@ public sealed class AchievementService : IDisposable
         _open?._core is { } core ? (uint)core.ReadMemory(address, new Span<byte>(buffer, (int)size)) : 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static unsafe void OnRequest(byte* url, byte* post, byte* type, nint replyTo) =>
-        _ = _open!.SendAsync(Text(url), post is null ? null : Text(post), type is null ? "application/x-www-form-urlencoded" : Text(type), replyTo);
+    private static unsafe void OnRequest(byte* url, byte* post, byte* type, nint replyTo)
+    {
+        string? text = post is null ? null : Text(post);
+        if (TrophyIn(text) is { } trophy) _open!._unsent.Add(trophy);
+        _ = _open!.SendAsync(Text(url), text, type is null ? "application/x-www-form-urlencoded" : Text(type), replyTo);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static unsafe nint OnFileOpen(byte* path)
+    {
+        try { var file = _open!._openFile(Text(path)); _open._files[++_open._nextFile] = file; return _open._nextFile; }
+        catch (Exception) { return 0; } // reported by rcheevos as an unreadable game
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void OnFileSeek(nint file, long offset, int origin)
+    {
+        var stream = _open!._files[file];
+        stream.Position = Math.Max(0, offset + (origin == 0 ? 0 : origin == 1 ? stream.Position : stream.Length));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static long OnFileTell(nint file) => _open!._files[file].Position;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static unsafe nuint OnFileRead(nint file, byte* data, nuint size)
+    {
+        try { return (nuint)_open!._files[file].ReadAtLeast(new Span<byte>(data, checked((int)size)), (int)size, throwOnEndOfStream: false); }
+        catch (Exception) { return 0; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void OnFileClose(nint file) { if (_open!._files.Remove(file, out var stream)) stream.Dispose(); }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static unsafe void OnDone(int id, int result, byte* error)
@@ -234,7 +293,7 @@ public sealed class AchievementService : IDisposable
             7 or 9 => NoticeKind.Progress, 13 => NoticeKind.LeaderboardRank, 15 => NoticeKind.Completed, 16 => NoticeKind.Error,
             17 => NoticeKind.Offline, 18 => NoticeKind.BackOnline, _ => null,
         };
-        if (kind is { } k) _open!.Noticed?.Invoke(new Notice(k, Text(title), Text(text), Text(picture), points));
+        if (kind is { } k) _open!._notices.Enqueue(new Notice(k, Text(title), Text(text), Text(picture), points));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
@@ -250,6 +309,8 @@ public sealed class AchievementService : IDisposable
         private static bool _loaded;
         public static delegate* unmanaged<delegate* unmanaged[Cdecl]<uint, byte*, uint, uint>, delegate* unmanaged[Cdecl]<byte*, byte*, byte*, nint, void>,
             delegate* unmanaged[Cdecl]<int, int, byte*, void>, delegate* unmanaged[Cdecl]<uint, uint, byte*, byte*, byte*, uint, void>, byte*, void> Open;
+        public static delegate* unmanaged<delegate* unmanaged[Cdecl]<byte*, nint>, delegate* unmanaged[Cdecl]<nint, long, int, void>, delegate* unmanaged[Cdecl]<nint, long>,
+            delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint>, delegate* unmanaged[Cdecl]<nint, void>, void> SetFiles;
         public static delegate* unmanaged<void> Close, Logout, Unload, Frame, Idle, Reset;
         public static delegate* unmanaged<nint, byte*, nuint, int, void> Reply;
         public static delegate* unmanaged<byte*, nuint, nuint> UserAgent, Presence, Save;
@@ -266,6 +327,8 @@ public sealed class AchievementService : IDisposable
             nint E(string name) => NativeLibrary.GetExport(library, "ra_" + name);
             Open = (delegate* unmanaged<delegate* unmanaged[Cdecl]<uint, byte*, uint, uint>, delegate* unmanaged[Cdecl]<byte*, byte*, byte*, nint, void>,
                 delegate* unmanaged[Cdecl]<int, int, byte*, void>, delegate* unmanaged[Cdecl]<uint, uint, byte*, byte*, byte*, uint, void>, byte*, void>)E("open");
+            SetFiles = (delegate* unmanaged<delegate* unmanaged[Cdecl]<byte*, nint>, delegate* unmanaged[Cdecl]<nint, long, int, void>, delegate* unmanaged[Cdecl]<nint, long>,
+                delegate* unmanaged[Cdecl]<nint, byte*, nuint, nuint>, delegate* unmanaged[Cdecl]<nint, void>, void>)E("set_files");
             Close = (delegate* unmanaged<void>)E("close"); Logout = (delegate* unmanaged<void>)E("logout"); Unload = (delegate* unmanaged<void>)E("unload");
             Frame = (delegate* unmanaged<void>)E("frame"); Idle = (delegate* unmanaged<void>)E("idle"); Reset = (delegate* unmanaged<void>)E("reset");
             Reply = (delegate* unmanaged<nint, byte*, nuint, int, void>)E("reply");

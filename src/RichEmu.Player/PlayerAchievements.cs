@@ -10,17 +10,22 @@ public sealed partial class PlayerHost
     {
         try
         {
-            _achievements = new AchievementService(new AccountStore(_request.Paths.Account), _request.Version, _request.AchievementsHost);
+            _achievements = new AchievementService(new AccountStore(_request.Paths.Account), _request.Version, _request.AchievementsHost, PspFiles.OpenDisc);
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { _achievementsProblem = "Achievements are missing from this copy of RichEMU."; return; }
         _achievements.Noticed += OnNotice;
         _ = SignInAsync(_achievements);
     }
 
-    // Runs in the background; the game never waits for it.
+    // Runs alongside the game, which never waits for it.
     private async Task SignInAsync(AchievementService service)
     {
-        if (!await service.LoginSavedAsync()) { _achievementsProblem = "Sign in to RetroAchievements from the library to earn trophies."; return; }
+        while (!await service.LoginSavedAsync())
+        {
+            if (!service.HasSavedLogin || !service.Offline) { _achievementsProblem = "Sign in to RetroAchievements from the library to earn trophies."; return; }
+            _achievementsProblem = "RetroAchievements can't be reached. RichEMU keeps trying.";
+            await Task.Delay(TimeSpan.FromSeconds(30));
+        }
         byte[]? content = RomIdentifier.ReadCartridge(_game.Path, _game.System);
         _achievementsProblem = await service.LoadGameAsync(_core, _game.Path, content);
         if (_achievementsProblem is not null) return;
@@ -41,7 +46,7 @@ public sealed partial class PlayerHost
             case NoticeKind.LeaderboardFailed: Show(notice.Title, "Leaderboard attempt failed", null); break;
             case NoticeKind.LeaderboardSubmitted: Show(notice.Title, $"Submitted {notice.Text}", null); break;
             case NoticeKind.LeaderboardRank: Show(notice.Title, $"{notice.Text}, rank {notice.Points}", null); break;
-            case NoticeKind.Offline: Show("RetroAchievements is offline", "Trophies will be sent when it's back.", null); break;
+            case NoticeKind.Offline: Show("RetroAchievements is offline", "Keep RichEMU open until your trophies are sent.", null); break;
             case NoticeKind.BackOnline: Show("RetroAchievements is back", "Your trophies were sent.", null); break;
             case NoticeKind.Error: Show("RetroAchievements", notice.Text, null); break;
         }

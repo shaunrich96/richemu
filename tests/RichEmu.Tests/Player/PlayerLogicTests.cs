@@ -85,6 +85,7 @@ public class PlayerLogicTests
         var mapper = new InputMapper(_ => store.Resolve(MappingStore.Keyboard, 0, SystemId.N64, null));
         var keyboard = new RawPad();
         keyboard.SetKey("X", true); keyboard.SetKey("Left", true);
+        mapper.BeginFrame();
         mapper.Update(0, keyboard, TimeSpan.Zero);
         Assert.True(mapper.Button(0, EmuButton.A));
         Assert.Equal(-32767, new CombinedInput(new Held(), mapper).Stick(0).X);

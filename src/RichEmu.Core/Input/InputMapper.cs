@@ -25,10 +25,12 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
     public bool Button(int player, EmuButton button) => _states[player].Buttons[(int)button];
     public (short X, short Y) Stick(int player) => _states[player].Stick;
 
-    /// <summary>Call once per frame for each connected player, starting with player 0.</summary>
+    /// <summary>Call once at the start of each frame, before any player's update.</summary>
+    public void BeginFrame() => PauseRequested = false;
+
+    /// <summary>Call once per frame for each connected player.</summary>
     public void Update(int player, RawPad pad, TimeSpan now)
     {
-        if (player == 0) PauseRequested = false;
         var state = _states[player];
         var profile = profiles(player);
         var settings = profile.Settings;

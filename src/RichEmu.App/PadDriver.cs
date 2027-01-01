@@ -45,7 +45,7 @@ public sealed unsafe class PadDriver : IDisposable
             Press(_window, command switch
             {
                 MenuCommand.Up => Key.Up, MenuCommand.Down => Key.Down, MenuCommand.Left => Key.Left, MenuCommand.Right => Key.Right,
-                MenuCommand.Accept => Key.Enter, MenuCommand.Back => Key.Escape, _ => Key.F,
+                MenuCommand.Accept => Key.Enter, MenuCommand.Back => Key.Escape, MenuCommand.Alternate => Key.F, _ => Key.None,
             });
     }
 

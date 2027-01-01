@@ -50,6 +50,21 @@ public sealed class SaveStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_failed_write_is_reported_and_tried_again()
+    {
+        byte[] memory = [1];
+        bool locked = true;
+        var saver = new AutoSaver(() => memory, data => { if (locked) throw new IOException("in use"); _store.Write("game", data); }, []);
+        saver.Tick(TimeSpan.FromSeconds(3));
+        Assert.Contains("in use", saver.Problem);
+        Assert.False(saver.Flush());
+        locked = false;
+        saver.Tick(TimeSpan.FromSeconds(6));
+        Assert.Null(saver.Problem);
+        Assert.Equal([1], _store.Read("game"));
+    }
+
+    [Fact]
     public void Keeps_ten_state_slots_with_pictures_and_times()
     {
         for (int slot = 0; slot < 10; slot++) _store.WriteState("game", slot, [(byte)slot], [1, 2]);

@@ -104,6 +104,12 @@ public sealed partial class LibraryWindow : Window
         Closed += (_, _) => { _closing.Cancel(); _pads?.Dispose(); _account?.Dispose(); _metadata.Dispose(); _db.Dispose(); };
         try { _pads = new PadDriver(this); _pads.PadsChanged += ShowStatus; }
         catch (DllNotFoundException) { } // keyboard and mouse still work
+        // Whatever goes wrong in the background is shown, never fatal: the library must stay open.
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            SayBriefly("Something went wrong. " + e.Exception.Message);
+        };
         Reload();
     }
 
@@ -453,6 +459,7 @@ public sealed partial class LibraryWindow : Window
             if (hadFocus && !_overlay.IsVisible) FocusSelected();
         }
         catch (OperationCanceledException) { return; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException) { SayBriefly("The search for games stopped. " + e.Message); return; }
         finally { _scanning = false; }
         await FetchMetadataAsync();
     }
@@ -468,6 +475,7 @@ public sealed partial class LibraryWindow : Window
         }
         catch (OperationCanceledException) { }
         catch (HttpRequestException) { SayBriefly("Artwork will be fetched when you're online"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException) { SayBriefly("Artwork could not be saved. " + e.Message); }
         finally { _fetching = false; }
     }
 

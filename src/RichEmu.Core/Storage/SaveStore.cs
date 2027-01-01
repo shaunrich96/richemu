@@ -88,11 +88,18 @@ public sealed class AutoSaver(Func<byte[]> read, Action<byte[]> write, byte[] cu
         Flush();
     }
 
-    public void Flush()
+    /// <summary>Why the last write failed, or null if everything is saved.</summary>
+    public string? Problem { get; private set; }
+
+    /// <summary>Saves now if anything changed. Returns false if it could not be written; the next call tries again.</summary>
+    public bool Flush()
     {
         byte[] data = read();
-        if (data.AsSpan().SequenceEqual(_written)) return;
-        write(data);
+        if (data.AsSpan().SequenceEqual(_written)) { Problem = null; return true; }
+        try { write(data); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Problem = e.Message; return false; }
         _written = [.. data];
+        Problem = null;
+        return true;
     }
 }

@@ -12,6 +12,8 @@ public sealed class MenuItem(string label)
     public Action<int>? Adjust { get; init; }
     /// <summary>The X button; used to add a second binding.</summary>
     public Action? Alternate { get; init; }
+    /// <summary>The Y button; puts one thing back to normal.</summary>
+    public Action? Reset { get; init; }
     public bool Enabled { get; init; } = true;
     public string? PicturePath { get; init; }
     public string? Detail { get; init; }
@@ -65,6 +67,7 @@ public sealed class Menu
                 if (item.Select is not null) item.Select(); else item.Adjust?.Invoke(1);
                 break;
             case MenuCommand.Alternate when item is { Enabled: true }: item.Alternate?.Invoke(); break;
+            case MenuCommand.Reset when item is { Enabled: true }: item.Reset?.Invoke(); break;
             case MenuCommand.Back: Back(); break;
         }
     }
@@ -81,7 +84,7 @@ public sealed class Menu
     }
 }
 
-public enum MenuCommand { Up, Down, Left, Right, Accept, Back, Alternate }
+public enum MenuCommand { Up, Down, Left, Right, Accept, Back, Alternate, Reset }
 
 /// <summary>
 /// Turns a pad or keyboard into menu commands. Uses fixed buttons, so a broken game mapping can never lock anyone out of the menu.
@@ -98,6 +101,7 @@ public sealed class MenuNavigator
         (MenuCommand.Accept, [PadInput.Of(PadButton.South), PadInput.Key("Return"), PadInput.Key("X")]),
         (MenuCommand.Back, [PadInput.Of(PadButton.East), PadInput.Key("Escape"), PadInput.Key("Backspace")]),
         (MenuCommand.Alternate, [PadInput.Of(PadButton.West), PadInput.Key("Z")]),
+        (MenuCommand.Reset, [PadInput.Of(PadButton.North), PadInput.Key("V")]),
     ];
     private readonly TimeSpan?[] _next = new TimeSpan?[Bindings.Length];
     private bool _waitForRelease = true;

@@ -342,6 +342,11 @@ void rich_run_frame(void) {
 	}
 }
 
+int rich_status(void) {
+	if (!host.loaded || coreState == CORE_RUNTIME_ERROR || coreState == CORE_STEPPING_CPU) return 2;
+	return coreState == CORE_POWERDOWN ? 1 : 0;
+}
+
 double rich_frame_rate(void) { return FrameRate; }
 int rich_sample_rate(void) { return SampleRate; }
 

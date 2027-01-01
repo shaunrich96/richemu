@@ -1,6 +1,7 @@
 /* A flat interface over rc_client, so the C# side needs no copies of its structures. */
 #include <rc_client.h>
 #include <rc_consoles.h>
+#include <rc_hash.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -60,6 +61,17 @@ API void ra_open(read_fn read, request_fn request, done_fn done, event_fn event,
   rc_client_set_event_handler(client, handle_event);
   rc_client_set_hardcore_enabled(client, 0); /* softcore only until RetroAchievements approves RichEMU */
   if(host && host[0]) rc_client_set_host(client, host);
+}
+
+/* Lets the app supply files, so compressed discs can be read as plain ones. */
+API void ra_set_files(rc_hash_filereader_open_file_handler open, rc_hash_filereader_seek_handler seek, rc_hash_filereader_tell_handler tell,
+                      rc_hash_filereader_read_handler read, rc_hash_filereader_close_file_handler close) {
+  rc_hash_callbacks_t callbacks;
+  memset(&callbacks, 0, sizeof(callbacks));
+  callbacks.filereader.open = open, callbacks.filereader.seek = seek, callbacks.filereader.tell = tell;
+  callbacks.filereader.read = read, callbacks.filereader.close = close;
+  rc_hash_get_default_cdreader(&callbacks.cdreader);
+  rc_client_set_hash_callbacks(client, &callbacks);
 }
 
 API void ra_close(void) { if(client) rc_client_destroy(client); client = NULL; }

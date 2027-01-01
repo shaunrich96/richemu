@@ -38,7 +38,7 @@ Because PPSSPP is GPL, anyone who is given the app must also be able to get its 
 - The person adds ROM folders. Scanning is read-only and never renames, moves or alters a ROM. Zip files are supported for the cartridge systems.
 - Identify by checksum against the No-Intro data in libretro-database (CC BY-SA 4.0, credited in About); PSP by the disc's serial number. Headers and N64 byte order are normalized first. If there is no match, use the cleaned-up file name.
 - Metadata: title, region, developer, publisher, genre, release date, players (libretro-database); box art, title screen, screenshot (thumbnails.libretro.com); description (Wikipedia summary, only when its short description contains "video game", with attribution).
-- Any match can be corrected by search, and any field or image edited by hand. Hand edits survive a rescan.
+- Any match can be corrected by search, and any field and the main picture edited by hand. Hand edits survive a rescan.
 - Everything is cached, so the library works offline.
 
 ## Playing
@@ -48,7 +48,7 @@ Because PPSSPP is GPL, anyone who is given the app must also be able to get its 
 - Battery saves are written within 5 seconds of a change and on exit, through a temporary file and rename.
 
 ## Controller mapping and remapping
-Works on plug-in through SDL3; hot-plugging mid-game pauses and resumes. Up to 4 players. Names below are positions on the 8BitDo (Xbox layout).
+Works on plug-in through SDL3; hot-plugging mid-game pauses and resumes. Up to 4 players on N64, 2 on NES, SNES and Genesis, and 1 on PSP. Names below are positions on the 8BitDo (Xbox layout).
 
 | Pad | NES | SNES | Genesis | N64 | PSP |
 |---|---|---|---|---|---|
@@ -78,8 +78,8 @@ Remapping:
 ## RetroAchievements
 - Uses the official rcheevos library with a unique user agent, `RichEMU/<version>`.
 - Password goes only to RetroAchievements; only the returned token is kept, encrypted with Windows DPAPI.
-- Unlock pop-ups, progress, leaderboards, rich presence, and a trophy list per game with locked and unlocked badges.
-- Softcore only. Hardcore stays hidden until RetroAchievements approves the app.
+- Unlock pop-ups, progress, rich presence, and a trophy list per game with locked and unlocked badges.
+- Softcore only. Hardcore stays hidden until RetroAchievements approves the app. Leaderboards come with it, because RetroAchievements turns them off in softcore.
 - Offline or failed login never stops a game from starting.
 
 ## Desktop shortcuts

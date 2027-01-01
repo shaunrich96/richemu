@@ -86,15 +86,20 @@ public sealed class ShortcutService(string desktop, string program, IReadOnlyLis
     /// <summary>The game's title, made safe for Windows and told apart from other games with the same title.</summary>
     public static string FileName(Game game, IReadOnlyList<Game> library)
     {
-        var same = library.Where(g => g.Id != game.Id && g.Title.Equals(game.Title, StringComparison.OrdinalIgnoreCase)).ToList();
-        string name = game.Title;
+        string name = Safe(game.Title);
+        // Compare the finished names: different titles can become the same file name.
+        var same = library.Where(g => g.Id != game.Id && Safe(g.Title).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
         if (same.Count > 0) name += $" ({ControlNames.Of(game.System)})";
         if (same.Any(g => g.System == game.System)) name += " " + game.Id[^6..];
-        name = string.Concat(name.Replace(": ", " - ").Select(c => c < 32 || "<>:\"/\\|?*".Contains(c) ? '_' : c)).Trim().TrimEnd('.');
-        if (name.Length > 120) name = name[..120].TrimEnd();
         string stem = name.Split('.')[0].ToUpperInvariant();
         bool reserved = stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsDigit(stem[3]);
         return (name.Length == 0 || reserved ? "Game " + name : name) + ".lnk";
+    }
+
+    private static string Safe(string title)
+    {
+        string name = string.Concat(title.Replace(": ", " - ").Select(c => c < 32 || "<>:\"/\\|?*".Contains(c) ? '_' : c)).Trim().TrimEnd('.');
+        return name.Length > 120 ? name[..120].TrimEnd() : name;
     }
 }
 

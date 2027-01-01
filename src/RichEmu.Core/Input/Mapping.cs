@@ -194,10 +194,12 @@ public sealed class MappingStore
         Save();
     }
 
-    public void Change(MappingKey key, Func<PadSettings, PadSettings> change)
+    /// <param name="current">The settings in effect now, with every layer applied. What the change alters is stored in this layer,
+    /// even when that is the original value, so a game can undo what its system sets.</param>
+    public void Change(MappingKey key, Func<PadSettings, PadSettings> change, PadSettings? current = null)
     {
         var layer = LayerFor(key);
-        var before = Apply(BaseSettings(key.PadGuid), layer);
+        var before = current ?? Apply(BaseSettings(key.PadGuid), layer);
         var after = change(before);
         if (after.PauseChord.Count == 0) throw new ArgumentException("The pause shortcut can't be empty.");
         var (old, updated) = (ToElements(before), ToElements(after));

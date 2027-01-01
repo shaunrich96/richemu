@@ -9,10 +9,16 @@ public sealed class LibraryScanner(LibraryDb db, string artFolder)
     public Task<ScanResult> ScanAsync(IEnumerable<string> folders, IProgress<ScanProgress>? progress, CancellationToken cancel) => Task.Run(() =>
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
-        string[] present = [.. folders.Where(Directory.Exists)];
-        string[] files = [.. present.SelectMany(f => Directory.EnumerateFiles(f, "*", options)).Where(RomIdentifier.MayBeGame).Distinct()];
         int found = 0, skipped = 0;
         var unreadable = new List<string>();
+        var all = new HashSet<string>();
+        foreach (string folder in folders.Where(Directory.Exists))
+        {
+            // A network or USB drive can vanish while it is being listed.
+            try { foreach (string file in Directory.EnumerateFiles(folder, "*", options)) if (RomIdentifier.MayBeGame(file)) all.Add(file); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unreadable.Add(folder); }
+        }
+        string[] files = [.. all];
         for (int i = 0; i < files.Length; i++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -32,9 +38,9 @@ public sealed class LibraryScanner(LibraryDb db, string artFolder)
                     Core.Storage.AtomicFile.Write(Path.Combine(artFolder, rom.Id, "icon.png"), icon);
                 found++;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is not OperationCanceledException)
             {
-                unreadable.Add(path);
+                unreadable.Add(path); // one bad file must never stop the rest
             }
         }
         foreach (var game in db.Games())

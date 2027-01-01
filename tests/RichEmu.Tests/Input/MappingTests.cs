@@ -23,6 +23,7 @@ public sealed class MappingTests : IDisposable
     private InputMapper Press(InputMapper mapper, double seconds = 1 / 60.0)
     {
         _now += TimeSpan.FromSeconds(seconds);
+        mapper.BeginFrame();
         mapper.Update(0, _raw, _now);
         return mapper;
     }
@@ -303,6 +304,46 @@ public sealed class MappingTests : IDisposable
         Assert.True(mapper.PauseRequested);
         Assert.DoesNotContain(true, Enum.GetValues<EmuButton>().Select(b => mapper.Button(0, b)));
         Assert.Equal((0, 0), mapper.Stick(0));
+    }
+
+    [Fact]
+    public void A_pause_request_lasts_one_frame_even_if_player_one_is_gone()
+    {
+        var mapper = Mapper(SystemId.Snes);
+        mapper.Disconnect(0);
+        Assert.True(mapper.PauseRequested);
+        mapper.BeginFrame();
+        mapper.Update(1, _raw, _now);
+        Assert.False(mapper.PauseRequested);
+    }
+
+    [Fact]
+    public void A_game_can_turn_off_what_its_system_turned_on()
+    {
+        var system = new MappingKey(Pad, 0, MappingScope.ForSystem(SystemId.N64));
+        var game = new MappingKey(Pad, 0, MappingScope.ForGame("g"));
+        PadSettings Now() => _store.Resolve(Pad, 0, SystemId.N64, "g").Settings;
+        _store.Change(system, s => s with { InvertLeftY = true, LeftDeadZone = 0.4f }, Now());
+        _store.Change(game, s => s with { InvertLeftY = false, LeftDeadZone = 0.15f }, Now());
+        Assert.False(Now().InvertLeftY);
+        Assert.Equal(0.15f, Now().LeftDeadZone);
+        Assert.True(_store.Resolve(Pad, 0, SystemId.N64, "other").Settings.InvertLeftY);
+    }
+
+    [Fact]
+    public void Capturing_a_pause_shortcut_takes_everything_held_together()
+    {
+        _raw.Set(South, true);
+        var capture = new ChordCapture(_raw);
+        Assert.Null(capture.Poll(_raw)); // still holding the button that opened this
+        _raw.Set(South, false);
+        Assert.Null(capture.Poll(_raw));
+        _raw.Set(LeftStick, true);
+        Assert.Null(capture.Poll(_raw));
+        _raw.Set(RightStick, true);
+        Assert.Null(capture.Poll(_raw));
+        _raw.Set(LeftStick, false);
+        Assert.Equal([PadInput.Of(LeftStick), PadInput.Of(RightStick)], capture.Poll(_raw)!);
     }
 
     [Fact]

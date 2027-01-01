@@ -32,7 +32,7 @@ public sealed unsafe partial class PlayerHost
 
     private void Resume()
     {
-        _pausedByUnplug = false;
+        _unplugged = null;
         _menu.Close();
         ResumeTiming();
     }
@@ -59,7 +59,7 @@ public sealed unsafe partial class PlayerHost
         new("Trophies") { Select = () => _menu.Open(TrophiesPage) },
         new("Display and sound") { Select = () => _menu.Open(DisplayPage) },
         new("Restart game") { Select = () => _menu.Open(() => Menus.Confirm(_menu, "Restart the game?", "Anything since your last save is lost.", "Restart", () => { _core.Reset(); _achievements?.Reset(); Resume(); })) },
-        new("Quit") { Select = () => { _menu.Close(); _quit = true; } },
+        new("Quit") { Select = () => { RequestQuit(); } },
     ]);
 
     private MenuPage SlotsPage(bool saving)
@@ -80,7 +80,10 @@ public sealed unsafe partial class PlayerHost
 
     private void SaveState(int slot)
     {
-        byte[] game = _core.SaveState(), progress = _achievements?.SaveProgress() ?? [];
+        byte[] game;
+        try { game = _core.SaveState(); }
+        catch (EmulationException e) { Show("The state could not be saved", e.Message, null); return; }
+        byte[] progress = _achievements?.SaveProgress() ?? [];
         var file = new byte[8 + game.Length + progress.Length];
         "RST1"u8.CopyTo(file);
         BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(4), game.Length);
@@ -126,7 +129,7 @@ public sealed unsafe partial class PlayerHost
 
     private MenuPage DisplayPage()
     {
-        void Change(AppSettings settings) { _settings = settings; settings.Save(_request.Paths.Settings); _shownFrame = ulong.MaxValue; if (_audio != null) SDL_SetAudioStreamGain(_audio, settings.Volume / 100f); }
+        void Change(AppSettings settings) { _settings = settings; if (!settings.Save(_request.Paths.Settings)) Show("Your settings could not be saved", "", null); _shownFrame = ulong.MaxValue; if (_audio != null) SDL_SetAudioStreamGain(_audio, settings.Volume / 100f); }
         ScaleMode[] modes = Enum.GetValues<ScaleMode>();
         return new("Display and sound",
         [

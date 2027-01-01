@@ -26,7 +26,7 @@ public sealed unsafe class NativeCore : IEmulatorCore
     private readonly delegate* unmanaged<int, byte*, byte*, nuint, int> _load;
     private readonly delegate* unmanaged<void> _unload, _reset, _runFrame;
     private readonly delegate* unmanaged<double> _frameRate;
-    private readonly delegate* unmanaged<int> _sampleRate;
+    private readonly delegate* unmanaged<int> _sampleRate, _status;
     private readonly delegate* unmanaged<NativeVideo*, void> _getVideo;
     private readonly delegate* unmanaged<short*, int, int> _readAudio;
     private readonly delegate* unmanaged<int, int, int, void> _setButton, _setStick;
@@ -57,6 +57,7 @@ public sealed unsafe class NativeCore : IEmulatorCore
         _runFrame = (delegate* unmanaged<void>)Export("rich_run_frame");
         _frameRate = (delegate* unmanaged<double>)Export("rich_frame_rate");
         _sampleRate = (delegate* unmanaged<int>)Export("rich_sample_rate");
+        _status = (delegate* unmanaged<int>)Export("rich_status");
         _getVideo = (delegate* unmanaged<NativeVideo*, void>)Export("rich_get_video");
         _readAudio = (delegate* unmanaged<short*, int, int>)Export("rich_read_audio");
         _setButton = (delegate* unmanaged<int, int, int, void>)Export("rich_set_button");
@@ -71,6 +72,7 @@ public sealed unsafe class NativeCore : IEmulatorCore
     public SystemId System { get; }
     public double FramesPerSecond => _frameRate();
     public int SampleRate => _sampleRate();
+    public GameStatus Status => (GameStatus)_status();
 
     public void SetOption(string name, string value)
     {
@@ -128,7 +130,11 @@ public sealed unsafe class NativeCore : IEmulatorCore
         return (strong, weak);
     }
 
-    public byte[] SaveState() => ReadBlob(_getState);
+    public byte[] SaveState()
+    {
+        byte[] state = ReadBlob(_getState);
+        return state.Length > 0 ? state : throw new EmulationException("This game's state can't be saved right now.");
+    }
     public byte[] GetSave() => ReadBlob(_getSave);
 
     public void LoadState(ReadOnlySpan<byte> state)

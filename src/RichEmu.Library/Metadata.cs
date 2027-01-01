@@ -41,12 +41,14 @@ public sealed partial class MetadataService : IDisposable
         return choices.FirstOrDefault(File.Exists);
     }
 
+    public void RemoveCustomArt(string gameId) { string path = Path.Combine(_artFolder, gameId, "custom.png"); if (File.Exists(path)) File.Delete(path); }
     public void SetCustomArt(string gameId, byte[] image) => AtomicFile.Write(Path.Combine(_artFolder, gameId, "custom.png"), image);
 
     /// <summary>Forgets earlier "not found" answers, for when a match was corrected.</summary>
     public void Forget(string gameId)
     {
         string folder = Path.Combine(_artFolder, gameId);
+        if (!Directory.Exists(folder)) return;
         foreach (var kind in Enum.GetValues<ArtKind>())
         {
             File.Delete(ArtPath(gameId, kind));
@@ -64,9 +66,9 @@ public sealed partial class MetadataService : IDisposable
         bool online = await FetchArtAsync(game, ArtKind.Box, cancel);
         if (game.Description.Length == 0 && game.DescriptionSource.Length == 0)
         {
-            var (reached, text, source) = await FindDescriptionAsync(game.Title, cancel);
-            online &= reached;
-            if (reached) db.SetDescription(game.Id, text, text.Length > 0 ? source : "none");
+            var (answer, text, source) = await FindDescriptionAsync(game.Title, cancel);
+            online &= answer != Answer.Offline;
+            if (answer == Answer.Found) db.SetDescription(game.Id, text, text.Length > 0 ? source : "none");
         }
         return online;
     }
@@ -83,12 +85,12 @@ public sealed partial class MetadataService : IDisposable
         string[] names = [.. ArtNames(game.DatabaseName)];
         foreach (string url in names.Select(n => main + Uri.EscapeDataString(n) + ".png").Append(backup + Uri.EscapeDataString(names[0]) + ".png"))
         {
-            var (reached, data) = await GetAsync(url, cancel);
-            if (!reached) return false;
+            var (answer, data) = await GetAsync(url, cancel);
             // Some entries only hold the name of another file that has the picture.
             if (data is { Length: > 4 and < 300 } && !IsPng(data) && Encoding.UTF8.GetString(data).Trim() is var other && other.EndsWith(".png") && !other.Contains('/'))
-                (reached, data) = await GetAsync(url[..(url.LastIndexOf('/') + 1)] + Uri.EscapeDataString(other), cancel);
-            if (!reached) return false;
+                (answer, data) = await GetAsync(url[..(url.LastIndexOf('/') + 1)] + Uri.EscapeDataString(other), cancel);
+            if (answer == Answer.Offline) return false;
+            if (answer == Answer.Later) return true; // leave no mark, so it is tried again another time
             if (data is null || !IsPng(data)) continue;
             AtomicFile.Write(path, data);
             return true;
@@ -115,38 +117,43 @@ public sealed partial class MetadataService : IDisposable
         return names.Select(Escape).Distinct();
     }
 
-    public async Task<(bool Reached, string Text, string Source)> FindDescriptionAsync(string title, CancellationToken cancel)
+    public async Task<(Answer Answer, string Text, string Source)> FindDescriptionAsync(string title, CancellationToken cancel)
     {
         foreach (string page in new[] { title, $"{title} (video game)" })
         {
             string url = "https://en.wikipedia.org/api/rest_v1/page/summary/" + Uri.EscapeDataString(page.Replace(' ', '_'));
-            var (reached, data) = await GetAsync(url, cancel);
-            if (!reached) return (false, "", "");
+            var (answer, data) = await GetAsync(url, cancel);
+            if (answer != Answer.Found) return (answer, "", "");
             if (data is null) continue;
             try
             {
                 using var json = JsonDocument.Parse(data);
                 string Text(string name) => json.RootElement.TryGetProperty(name, out var v) ? v.GetString() ?? "" : "";
                 if (!Text("description").Contains("video game", StringComparison.OrdinalIgnoreCase) || Text("extract").Length == 0) continue;
-                return (true, Text("extract"), $"Wikipedia, \"{Text("title")}\", CC BY-SA 4.0");
+                return (Answer.Found, Text("extract"), $"Wikipedia, \"{Text("title")}\", CC BY-SA 4.0");
             }
             catch (JsonException) { }
         }
-        return (true, "", "");
+        return (Answer.Found, "", "");
     }
 
-    /// <summary>Data is null if the page doesn't exist. Reached is false if the network or site failed, so it's worth trying later.</summary>
-    private async Task<(bool Reached, byte[]? Data)> GetAsync(string url, CancellationToken cancel)
+    /// <summary>Found also covers "there is no such page", with no data.</summary>
+    public enum Answer { Found, Later, Offline }
+
+    private async Task<(Answer Answer, byte[]? Data)> GetAsync(string url, CancellationToken cancel)
     {
         await _slots.WaitAsync(cancel);
         try
         {
             using var response = await _http.GetAsync(url, cancel);
-            if (response.StatusCode is HttpStatusCode.NotFound) return (true, null);
-            return response.IsSuccessStatusCode ? (true, await response.Content.ReadAsByteArrayAsync(cancel)) : (false, null);
+            if (response.StatusCode is HttpStatusCode.NotFound) return (Answer.Found, null);
+            if (response.IsSuccessStatusCode) return (Answer.Found, await response.Content.ReadAsByteArrayAsync(cancel));
+            // Asked to slow down: hold this slot for a moment, which slows everything else too.
+            if (response.StatusCode is HttpStatusCode.TooManyRequests) await Task.Delay(TimeSpan.FromSeconds(5), cancel);
+            return (Answer.Later, null);
         }
-        catch (HttpRequestException) { return (false, null); }
-        catch (TaskCanceledException) when (!cancel.IsCancellationRequested) { return (false, null); }
+        catch (HttpRequestException) { return (Answer.Offline, null); }
+        catch (TaskCanceledException) when (!cancel.IsCancellationRequested) { return (Answer.Later, null); }
         finally { _slots.Release(); }
     }
 

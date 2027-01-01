@@ -47,7 +47,10 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private (int Width, int Height) _pictureSize, _overlaySize;
     private ulong _shownFrame = ulong.MaxValue;
     private double _nextFrame;
-    private bool _quit, _pausedByUnplug;
+    private readonly LoopContext _context = new();
+    private bool _quit;
+    private int? _unplugged; // the player whose controller is missing
+    private bool _saveWarned;
     private (int Menu, int Toasts, int Pressed, string? Prompt) _drawn = (-1, 0, 0, null);
     private double _playedSeconds;
 
@@ -69,7 +72,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
         core.SetOption("genesis_pad", _settings.GenesisSixButtons ? "6" : "3");
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
         byte[] save = _saves.Read(_game.Id);
-        core.Load(_game.Path, new CorePaths(CoreFactory.ResourceFolder, request.Paths.PspMemoryStick), save);
+        string file = RomIdentifier.ForEngine(_game.Path, _game.System, _game.Id, request.Paths.Cache);
+        core.Load(file, new CorePaths(CoreFactory.ResourceFolder, request.Paths.PspMemoryStick), save);
         _core = core;
         _autoSaver = new AutoSaver(_core.GetSave, data => _saves.Write(_game.Id, data), save.Length > 0 ? save : _core.GetSave());
     }
@@ -78,6 +82,11 @@ public sealed unsafe partial class PlayerHost : IDisposable
     public static string? Run(PlayRequest request)
     {
         if (!File.Exists(request.Game.Path)) return $"\"{request.Game.Title}\" is no longer at {request.Game.Path}.";
+        // Two copies of one game would overwrite each other's saves.
+        using var only = new Mutex(false, "RichEMU-" + request.Game.Id);
+        try { if (!only.WaitOne(0)) return $"{request.Game.Title} is already running."; }
+        catch (AbandonedMutexException) { } // the last run ended badly; the game is ours now
+        var context = SynchronizationContext.Current;
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_AUDIO | SDL_InitFlags.SDL_INIT_GAMEPAD))
             return "The display could not be opened. " + SDL_GetError();
         try
@@ -87,7 +96,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
             return null;
         }
         catch (EmulationException e) { return e.Message; }
-        finally { SDL_Quit(); }
+        catch (Exception e) { return $"{request.Game.Title} had to close because of an unexpected problem. {e.Message}"; }
+        finally { SynchronizationContext.SetSynchronizationContext(context); SDL_Quit(); only.ReleaseMutex(); }
     }
 
     public static void ShowError(string title, string message) => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR, title, message, null);
@@ -95,6 +105,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private void Loop()
     {
         _clock.Restart(); // loading can take a few seconds the first time graphics are prepared
+        SynchronizationContext.SetSynchronizationContext(_context);
         OpenWindow();
         StartAchievements();
         while (!_quit)
@@ -103,11 +114,12 @@ public sealed unsafe partial class PlayerHost : IDisposable
             SDL_Event e;
             while (SDL_PollEvent(&e))
             {
-                if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) _quit = true;
+                if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) RequestQuit();
                 // Alt+Tab and the like: don't let a game run on while the player is elsewhere.
                 if (e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
                 _pads.Handle(e);
             }
+            _context.Run();
             _pads.Read();
             _script?.Update(now);
             if (_script?.Quit == true) _quit = true;
@@ -117,7 +129,29 @@ public sealed unsafe partial class PlayerHost : IDisposable
             Present();
             if (_script?.Shot is { } file) SaveScreen(file);
         }
-        _autoSaver.Flush();
+        FinishUp();
+    }
+
+    /// <summary>Quits, unless trophies would be lost; then the player decides.</summary>
+    private void RequestQuit()
+    {
+        if (_achievements is not { Unsent: > 0, Offline: true } waiting) { _quit = true; return; }
+        if (!_menu.IsOpen) Pause();
+        int count = waiting.Unsent;
+        _menu.Open(() => new MenuPage(count == 1 ? "A trophy hasn't been sent" : $"{count} trophies haven't been sent",
+        [
+            new("Stay, and keep trying") { Select = _menu.Back },
+            new("Quit and lose them") { Select = () => { _menu.Close(); _quit = true; } },
+        ]) { Hint = "RetroAchievements can't be reached right now" });
+    }
+
+    private void FinishUp()
+    {
+        if (_audio != null) SDL_ClearAudioStream(_audio);
+        // Give a trophy earned a moment ago time to arrive.
+        for (int i = 0; i < 60 && _achievements is { Unsent: > 0, Offline: false }; i++) { _achievements.Idle(); Thread.Sleep(50); }
+        for (int i = 0; i < 10 && !_autoSaver.Flush(); i++) Thread.Sleep(200);
+        if (_autoSaver.Problem is { } problem) ShowError("RichEMU", $"Your latest progress in {_game.Title} could not be saved. {problem}");
     }
 
     private void OpenWindow()
@@ -141,16 +175,16 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
         _pads.Connected += pad =>
         {
-            if (!_pausedByUnplug || pad.Player != 0) return;
-            _pausedByUnplug = false;
+            if (_unplugged != pad.Player) return;
+            _unplugged = null;
             _menu.Close();
             ResumeTiming();
         };
         _pads.Disconnected += pad =>
         {
             _padInput.Disconnect(pad.Player);
-            if (_menu.IsOpen || pad.Player != 0) return;
-            _pausedByUnplug = true;
+            if (_menu.IsOpen) return;
+            _unplugged = pad.Player;
             Pause();
             Show("Controller disconnected", "Plug it back in to carry on.", null);
         };
@@ -159,10 +193,18 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     private void Play(TimeSpan now)
     {
-        foreach (var pad in _pads.Pads.OrderBy(p => p.Player)) _padInput.Update(pad.Player, pad.Raw, now);
+        if (_core.Status is not GameStatus.Running and var status)
+        {
+            if (status == GameStatus.Crashed) throw new EmulationException($"{_game.Title} did something RichEMU can't run, and had to close.");
+            _quit = true; // the game closed itself
+            return;
+        }
+        _padInput.BeginFrame();
+        _keyInput.BeginFrame();
+        foreach (var pad in _pads.Pads) _padInput.Update(pad.Player, pad.Raw, now);
         if (_script is not null) _padInput.Update(0, _script.Pad, now);
         _keyInput.Update(0, _pads.Keyboard, now);
-        if (_padInput.PauseRequested && (_pads.Pads.Count > 0 || _script is not null) || _keyInput.PauseRequested) { Pause(); return; }
+        if (_padInput.PauseRequested || _keyInput.PauseRequested) { Pause(); return; }
 
         double time = now.TotalSeconds, length = 1 / _core.FramesPerSecond;
         if (time - _nextFrame > 0.25) _nextFrame = time; // after a stall, carry on rather than rush to catch up
@@ -181,6 +223,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
             _rumbling = strong > 0 || weak > 0;
         }
         _autoSaver.Tick(now);
+        if (_autoSaver.Problem is not null && !_saveWarned) Show("Your progress can't be saved right now", "RichEMU will keep trying.", null);
+        _saveWarned = _autoSaver.Problem is not null;
     }
     private bool _rumbling;
     private readonly short[] _sound = new short[32768];
@@ -234,7 +278,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     private void DrawOverlay(int width, int height)
     {
-        string? prompt = _controls.Waiting ? $"Press a button for {ControlNames.Of(_controls.Control)}" : null;
+        string? prompt = _controls.Waiting ? _controls.Prompt : null;
         if (!_menu.IsOpen && prompt is null && _toasts.Count == 0) { _drawn = (-1, 0, 0, null); return; }
         List<PadInput> pressed = _menu.Page?.ShowInputs == true ? [.. AllPads().SelectMany(p => p.Pressed()).Distinct()] : [];
         var state = (_menu.Version, _toastVersion, pressed.Aggregate(0, HashCode.Combine), prompt);
@@ -279,7 +323,11 @@ public sealed unsafe partial class PlayerHost : IDisposable
         if (_renderer != null) SDL_DestroyRenderer(_renderer);
         if (_window != null) SDL_DestroyWindow(_window);
         if (_playedSeconds < 1) return;
-        using var db = new LibraryDb(_request.Paths.Library);
-        db.AddPlayTime(_game.Id, TimeSpan.FromSeconds(_playedSeconds));
+        try
+        {
+            using var db = new LibraryDb(_request.Paths.Library);
+            db.AddPlayTime(_game.Id, TimeSpan.FromSeconds(_playedSeconds));
+        }
+        catch (Exception) { } // only the play time is lost
     }
 }

@@ -52,14 +52,29 @@ public static class RomIdentifier
     public static byte[]? ReadCartridge(string path, SystemId system)
     {
         if (system == SystemId.Psp) return null;
-        if (!Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase)) return File.ReadAllBytes(path);
+        if (!Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase)) return Straighten(File.ReadAllBytes(path), system);
         using var zip = ZipFile.OpenRead(path);
         var entry = zip.Entries.FirstOrDefault(e => Extensions.TryGetValue(Path.GetExtension(e.Name), out var s) && s == system && e.Length <= LargestCartridge);
         if (entry is null) return null;
         using var content = entry.Open();
         var memory = new MemoryStream();
         content.CopyTo(memory);
-        return memory.ToArray();
+        return Straighten(memory.ToArray(), system);
+    }
+
+    private static byte[] Straighten(byte[] data, SystemId system) =>
+        system == SystemId.Genesis && !IsGenesis(data) && Deinterleave(data) is { } straight && IsGenesis(straight) ? straight : data;
+
+    /// <summary>The file to give the engine: usually the game itself, or a straightened copy of an interleaved Genesis dump.</summary>
+    public static string ForEngine(string path, SystemId system, string id, string cacheFolder)
+    {
+        if (system != SystemId.Genesis || Identify(path) is null) return path;
+        bool zipped = Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase);
+        if (!zipped && new FileInfo(path).Length % 16384 != 512) return path;
+        if (ReadCartridge(path, system) is not { } straight || !zipped && straight.AsSpan().SequenceEqual(File.ReadAllBytes(path))) return path;
+        string copy = Path.Combine(cacheFolder, id + ".md");
+        if (!File.Exists(copy)) Core.Storage.AtomicFile.Write(copy, straight);
+        return copy;
     }
 
     private static RomIdentity? Identify(Stream file, SystemId system)

@@ -59,7 +59,7 @@ public sealed partial class LibraryWindow
     private void ShowSettings()
     {
         var settings = AppSettings.Load(_paths.Settings);
-        void Keep(Func<AppSettings, AppSettings> change) { settings = change(settings); settings.Save(_paths.Settings); }
+        void Keep(Func<AppSettings, AppSettings> change) { settings = change(settings); if (!settings.Save(_paths.Settings)) SayBriefly("Your settings could not be saved"); }
         Control Choice<T>(string label, (string Name, T Value)[] options, T current, Action<T> changed)
         {
             var box = new ComboBox { ItemsSource = options.Select(o => o.Name).ToList(), SelectedIndex = Math.Max(0, Array.FindIndex(options, o => Equals(o.Value, current))), HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -133,7 +133,7 @@ public sealed partial class LibraryWindow
         }
         if (_account is null)
         {
-            try { _account = new AchievementService(new AccountStore(_paths.Account), Program.Version, Environment.GetEnvironmentVariable("RICHEMU_RA_HOST")); }
+            try { _account = new AchievementService(new AccountStore(_paths.Account), Program.Version, Environment.GetEnvironmentVariable("RICHEMU_RA_HOST"), PspFiles.OpenDisc); }
             catch (DllNotFoundException) { return Note("Trophies aren't available in this copy of RichEMU."); }
             _accountTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Background, (_, _) => _account?.Idle());
             _accountTimer.Start();
@@ -164,7 +164,7 @@ public sealed partial class LibraryWindow
         OpenOverlay("Edit details", [.. fields.Select((f, i) => Field(f.Label, boxes[i])),
             Flat("plain", "Choose a different picture", () => ChoosePicture(game)),
             Flat("play", "Save changes", Save),
-            Flat("plain", "Undo all my changes to this game", () => { _db.UndoEdits(game.Id); Reload(); CloseOverlay(); }),
+            Flat("plain", "Undo all my changes to this game", () => { _db.UndoEdits(game.Id); _metadata.RemoveCustomArt(game.Id); Reload(); CloseOverlay(); }),
             Flat("plain", "Cancel", CloseOverlay)]);
     }
 

@@ -64,3 +64,20 @@ public sealed class RemapSession
     private void Bind(MappingProfile profile, PadInput input) =>
         _store.SetBinding(_key, _control, _add ? [.. profile[_control], input] : [input]);
 }
+
+/// <summary>Takes every button held at the same moment as one shortcut, once the first is let go.</summary>
+public sealed class ChordCapture(RawPad current)
+{
+    private readonly HashSet<PadInput> _heldAtStart = [.. current.Pressed()];
+    private readonly List<PadInput> _chord = [];
+
+    public IReadOnlyList<PadInput>? Poll(RawPad pad)
+    {
+        var pressed = pad.Pressed().ToHashSet();
+        _heldAtStart.IntersectWith(pressed);
+        pressed.ExceptWith(_heldAtStart);
+        if (_chord.Any(i => !pressed.Contains(i))) return _chord;
+        _chord.AddRange(pressed.Except(_chord));
+        return null;
+    }
+}

@@ -51,6 +51,9 @@ public class ShortcutTests
         string[] names = [.. games.Select(g => ShortcutService.FileName(g, games))];
         Assert.Equal(3, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.Equal("Tetris (NES).lnk", names[0]);
+        string longTitle = new('x', 130);
+        Game[] tricky = [Game("Zelda: Two", id: "snes-aaaaaa111111"), Game("Zelda - Two", id: "snes-bbbbbb222222"), Game(longTitle + "1", id: "snes-cccccc333333"), Game(longTitle + "2", id: "snes-dddddd444444")];
+        Assert.Equal(4, tricky.Select(g => ShortcutService.FileName(g, tricky)).Distinct().Count());
     }
 
     [Fact]

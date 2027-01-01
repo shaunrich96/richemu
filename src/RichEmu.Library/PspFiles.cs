@@ -9,6 +9,14 @@ public sealed record PspInfo(string? Serial, string? Title, byte[]? IconPng);
 /// <summary>Reads a PSP game's own name, serial number and icon.</summary>
 public static class PspFiles
 {
+    /// <summary>Opens a file for reading; compressed discs read as if they weren't compressed.</summary>
+    public static Stream OpenDisc(string path)
+    {
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (!Path.GetExtension(path).Equals(".cso", StringComparison.OrdinalIgnoreCase)) return file;
+        try { return new CsoStream(file); } catch { file.Dispose(); throw; }
+    }
+
     public static PspInfo? Read(Stream file)
     {
         Span<byte> magic = stackalloc byte[4];
@@ -17,10 +25,10 @@ public static class PspFiles
         try
         {
             if (magic.SequenceEqual("\0PBP"u8)) return ReadPbp(file);
-            if (magic.SequenceEqual("CISO"u8)) return ReadDisc(new CsoStream(file));
+            if (magic.SequenceEqual("CISO"u8)) return ReadDisc(new CsoStream(file)); // the caller still owns the file
             return ReadDisc(file);
         }
-        catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException)
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException)
         {
             return null;
         }
@@ -151,6 +159,7 @@ public static class PspFiles
         {
             SeekOrigin.Begin => offset, SeekOrigin.Current => Position + offset, _ => Length + offset,
         };
+        protected override void Dispose(bool disposing) { if (disposing) _file.Dispose(); base.Dispose(disposing); }
         public override void Flush() { }
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();

@@ -229,7 +229,7 @@ public sealed class LibraryTests : IDisposable
     public async Task Ignores_wikipedia_pages_about_something_else()
     {
         using var service = new MetadataService(Art, "1", new FakeWeb(url => url.Contains("(video") ? NotFound() : Wiki("Type of fruit")));
-        Assert.Equal((true, "", ""), await service.FindDescriptionAsync("Apple", default));
+        Assert.Equal((MetadataService.Answer.Found, "", ""), await service.FindDescriptionAsync("Apple", default));
     }
 
     [Fact]
@@ -250,6 +250,51 @@ public sealed class LibraryTests : IDisposable
         using var service = new MetadataService(Art, "1", web);
         await Task.WhenAll(Enumerable.Range(0, 20).Select(i => service.FindDescriptionAsync("Game " + i, default)));
         Assert.InRange(web.Busiest, 2, 4);
+    }
+
+    [Fact]
+    public void Correcting_a_game_that_never_had_artwork_is_safe()
+    {
+        using var service = new MetadataService(Art, "1", new FakeWeb(_ => NotFound()));
+        service.Forget("nes-never-seen");
+    }
+
+    [Fact]
+    public async Task A_busy_site_skips_one_game_without_giving_up_on_the_rest()
+    {
+        using var service = new MetadataService(Art, "1", new FakeWeb(url => url.Contains("Named_Boxarts") ? new HttpResponseMessage(HttpStatusCode.InternalServerError) : NotFound()));
+        Assert.True(await service.FetchAsync(Known("Game (USA)"), _db, default));
+        Assert.False(File.Exists(Path.Combine(Art, "snes-1", "Box.none"))); // so it's tried again next time
+    }
+
+    [Fact]
+    public async Task Damaged_discs_never_stop_a_scan()
+    {
+        byte[] iso = PspTestDisc.Iso("ULUS10041", "x");
+        var random = new Random(5);
+        for (int i = 0; i < 60; i++)
+        {
+            byte[] bad = [.. iso];
+            for (int k = 0; k < 40; k++) bad[random.Next(16 * 2048, 21 * 2048)] = (byte)random.Next(256);
+            bad[19 * 2048 + random.Next(4)] = 0xFF;
+            _roms.File($"bad{i}.iso", i % 2 == 0 ? bad : PspTestDisc.Cso(bad));
+        }
+        _roms.File("good.nes", NesTestRom.Build());
+        Assert.Contains(await Scan(), g => g.System == SystemId.Nes);
+    }
+
+    [Fact]
+    public void Interleaved_genesis_dumps_are_straightened_for_the_engine()
+    {
+        byte[] rom = TestRom.For(SystemId.Genesis).Data;
+        var smd = new byte[512 + rom.Length];
+        for (int i = 0; i < rom.Length; i++) smd[512 + i / 16384 * 16384 + i % 16384 / 2 + (i % 2 == 0 ? 8192 : 0)] = rom[i];
+        string path = _roms.File("a.smd", smd);
+        string ready = RomIdentifier.ForEngine(path, SystemId.Genesis, "genesis-1", Path.Combine(_data.Path, "cache"));
+        Assert.Equal(rom, File.ReadAllBytes(ready));
+        Assert.Equal(rom, RomIdentifier.ReadCartridge(path, SystemId.Genesis));
+        string plain = _roms.File("b.md", rom);
+        Assert.Equal(plain, RomIdentifier.ForEngine(plain, SystemId.Genesis, "genesis-1", _data.Path));
     }
 
     [Fact]

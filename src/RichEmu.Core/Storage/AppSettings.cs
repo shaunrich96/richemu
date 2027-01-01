@@ -21,9 +21,14 @@ public sealed record AppSettings
     public static AppSettings Load(string path)
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new() : new(); }
-        catch (JsonException) { return new(); }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return new(); }
     }
-    public void Save(string path) => AtomicFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(this, Json));
+    /// <summary>Returns false if the file could not be written.</summary>
+    public bool Save(string path)
+    {
+        try { AtomicFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(this, Json)); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
 }
 
 /// <summary>Where everything RichEMU writes is kept.</summary>
@@ -41,5 +46,7 @@ public sealed class AppPaths(string root)
     public string Account => Path.Combine(Root, "account.bin");
     /// <summary>The PSP's memory stick, where its games keep their saves.</summary>
     public string PspMemoryStick => Path.Combine(Root, "psp");
+    /// <summary>Copies of games that an engine needs in a different form.</summary>
+    public string Cache => Path.Combine(Root, "cache");
     public string Badges => Path.Combine(Root, "badges");
 }

@@ -8,13 +8,17 @@ public static class TrophyFile
 {
     private static string PathFor(AppPaths paths, string gameId) => Path.Combine(paths.Root, "trophies", gameId + ".json");
 
-    public static void Save(AppPaths paths, string gameId, IReadOnlyList<Trophy> trophies) =>
-        AtomicFile.Write(PathFor(paths, gameId), JsonSerializer.SerializeToUtf8Bytes(trophies));
+    /// <summary>Best effort: this is only a copy, so a failure is not worth bothering anyone with.</summary>
+    public static void Save(AppPaths paths, string gameId, IReadOnlyList<Trophy> trophies)
+    {
+        try { AtomicFile.Write(PathFor(paths, gameId), JsonSerializer.SerializeToUtf8Bytes(trophies)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     public static IReadOnlyList<Trophy> Load(AppPaths paths, string gameId)
     {
         string path = PathFor(paths, gameId);
         try { return File.Exists(path) ? JsonSerializer.Deserialize<List<Trophy>>(File.ReadAllText(path)) ?? [] : []; }
-        catch (JsonException) { return []; }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return []; }
     }
 }
