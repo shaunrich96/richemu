@@ -17,8 +17,56 @@ public sealed record TestRom(SystemId System, string Extension, byte[] Data, Emu
         SystemId.Snes => new(system, ".sfc", Snes(), EmuButton.A, 0x10, 1.1, false),
         SystemId.Genesis => new(system, ".md", Genesis(), EmuButton.B, 0x10, 1.1, true),
         SystemId.N64 => new(system, ".z64", N64(), EmuButton.A, 0x1000, 1.1, false),
+        SystemId.GameBoy => new(system, ".gb", GameBoy(color: false), EmuButton.A, 0xC010, 1.1, true),
+        SystemId.GameBoyColor => new(system, ".gbc", GameBoy(color: true), EmuButton.A, 0xC010, 1.1, true),
+        SystemId.Gba => new(system, ".gba", Program("Gba.gba"), EmuButton.A, 0x10, 1.1, true),
+        SystemId.Ds => new(system, ".nds", Program("Ds.nds"), EmuButton.A, 0x10, 0.6, true),
         _ => throw new ArgumentOutOfRangeException(nameof(system)),
     };
+
+    /// <summary>A program built from tests/programs.</summary>
+    public static byte[] Program(string name)
+    {
+        using var file = typeof(TestRom).Assembly.GetManifestResourceStream(name)!;
+        var data = new byte[file.Length];
+        file.ReadExactly(data);
+        return data;
+    }
+
+    private static byte[] GameBoy(bool color)
+    {
+        byte[] code =
+        [
+            0xF3, 0x3E, 0x0A, 0xEA, 0x00, 0x00,                    // interrupts off, battery RAM on
+            0x3E, 0x80, 0xE0, 0x26, 0x3E, 0x77, 0xE0, 0x24, 0x3E, 0xFF, 0xE0, 0x25,
+            0x3E, 0x80, 0xE0, 0x11, 0x3E, 0xF0, 0xE0, 0x12, 0x3E, 0x00, 0xE0, 0x13, 0x3E, 0x87, 0xE0, 0x14, // tone
+            0xAF, 0xEA, 0x10, 0xC0,                                // counter = 0
+            0x3E, 0x91, 0xE0, 0x40,                                // screen on
+            // loop:
+            0xF0, 0x44, 0xFE, 0x90, 0x20, 0xFA,                    // wait for vblank
+            0x21, 0x10, 0xC0, 0x34, 0x7E, 0xEA, 0x00, 0xA0, 0x47,  // counter++, copy to battery RAM and B
+            0x3E, 0x10, 0xE0, 0x00, 0xF0, 0x00, 0xF0, 0x00, 0xCB, 0x47, 0x28, 0x11, // A held? -> held
+            0x78, 0x0F, 0x0F, 0xE6, 0x03, 0xC6, 0x7C, 0x5F, 0x16, 0x00, // color: blue with a little green
+            0x78, 0x0F, 0x0F, 0xE6, 0x01, 0x18, 0x06,              // shade: one of the two lightest (the jump skips held)
+            0x11, 0x00, 0x1F, 0x3E, 0x03, 0x00,                    // held: red, or the darkest shade
+            0xE0, 0x47, 0x3E, 0x80, 0xE0, 0x68, 0x7A, 0xE0, 0x69, 0x7B, 0xE0, 0x69, // (registers the other model ignores)
+            0xF0, 0x44, 0xFE, 0x90, 0x28, 0xFA, 0x18, 0x00,        // wait for vblank to pass (patched below) JR loop
+        ];
+        const int loop = 46;
+        code[^1] = (byte)(loop - code.Length);
+
+        var rom = new byte[0x8000];
+        byte[] start = [0x00, 0xC3, 0x50, 0x01, 0xCE, 0xED, 0x66, 0x66]; // jump to the program; the first bytes of the mark every game carries
+        start.CopyTo(rom, 0x100);
+        Encoding.ASCII.GetBytes("RICHEMU").CopyTo(rom, 0x134);
+        rom[0x143] = color ? (byte)0xC0 : (byte)0;
+        (rom[0x147], rom[0x149]) = (0x1B, 0x02);                   // battery, 8 KB save
+        int check = 0;
+        for (int i = 0x134; i < 0x14D; i++) check = check - rom[i] - 1;
+        rom[0x14D] = (byte)check;
+        code.CopyTo(rom, 0x150);
+        return rom;
+    }
 
     private static byte[] Snes()
     {

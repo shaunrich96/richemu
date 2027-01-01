@@ -10,3 +10,11 @@
 	path = third_party/rcheevos
 	url = https://github.com/RetroAchievements/rcheevos
 	shallow = true
+[submodule "third_party/mgba"]
+	path = third_party/mgba
+	url = https://github.com/mgba-emu/mgba
+	shallow = true
+[submodule "third_party/melonDS"]
+	path = third_party/melonDS
+	url = https://github.com/melonDS-emu/melonDS
+	shallow = true

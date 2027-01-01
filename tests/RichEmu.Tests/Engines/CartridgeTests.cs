@@ -11,21 +11,23 @@ public sealed class CartridgeTests : IDisposable
     private IEmulatorCore Open(TestRom rom, byte[]? save = null) => Engine.Open(rom.System, Write(rom), _folder, save);
     public void Dispose() => _folder.Dispose();
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Draws_a_picture_at_the_right_size_and_speed(SystemId system)
     {
         var rom = TestRom.For(system);
         using var core = Open(rom);
         core.Run(60);
         var video = core.Video;
-        Assert.InRange(video.Width, 240, 1420);
-        Assert.InRange(video.Height, 220, 490);
+        Assert.InRange(video.Width, 160, 1420);
+        Assert.InRange(video.Height, 144, 490);
         Assert.InRange(video.Aspect, rom.MinAspect, 1.6);
-        Assert.InRange(core.FramesPerSecond, 59.8, 60.2);
+        Assert.InRange(core.FramesPerSecond, 59.7, 60.2);
         Assert.NotEqual(0xFF000000, core.CenterPixel());
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Holding_A_turns_the_screen_red(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -35,13 +37,15 @@ public sealed class CartridgeTests : IDisposable
         core.Run(3, new Held(rom.RedButton));
         uint held = core.CenterPixel();
         Assert.NotEqual(before, held);
+        if (system == SystemId.GameBoy) { Assert.Equal(0xFF000000, held); return; } // it has no colors, so the program goes black
         Assert.True((held >> 16 & 0xFF) > 2 * (held & 0xFF), $"expected red, got {held:X8}");
         core.Run(3);
         uint released = core.CenterPixel();
         Assert.True((released >> 16 & 0xFF) < 2 * (released & 0xFF), $"expected not red, got {released:X8}");
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Produces_one_second_of_audible_sound_per_second(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -55,7 +59,8 @@ public sealed class CartridgeTests : IDisposable
         if (rom.Audible) Assert.True(buffer.Take(frames * 2).Max(Math.Abs) > 500, "silent");
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Loading_a_state_replays_the_same_picture(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -65,7 +70,7 @@ public sealed class CartridgeTests : IDisposable
         core.Run(30);
         uint[] first = core.Video.Pixels.ToArray();
         core.Run(7); // the colors repeat every 16 frames
-        Assert.NotEqual(first, core.Video.Pixels.ToArray());
+        if (system != SystemId.GameBoy) Assert.NotEqual(first, core.Video.Pixels.ToArray()); // only two shades, so it may match
         core.LoadState(state);
         core.Run(30);
         uint[] again = core.Video.Pixels.ToArray();
@@ -76,7 +81,8 @@ public sealed class CartridgeTests : IDisposable
         Assert.InRange(worst, 0, allowed);
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Rejects_a_damaged_state_and_keeps_running(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -86,7 +92,8 @@ public sealed class CartridgeTests : IDisposable
         core.Run(5);
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Achievements_can_read_memory(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -101,7 +108,8 @@ public sealed class CartridgeTests : IDisposable
         Assert.Equal(0, core.ReadMemory(0xFFFFFF, a));
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Battery_save_survives_closing_the_game(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -118,7 +126,8 @@ public sealed class CartridgeTests : IDisposable
         Assert.Equal(save, again.GetSave());
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Never_writes_beside_the_game(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -129,7 +138,8 @@ public sealed class CartridgeTests : IDisposable
         Assert.Equal([path], Directory.GetFileSystemEntries(_folder.Path));
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Opens_a_path_with_accents_and_Japanese(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -139,7 +149,8 @@ public sealed class CartridgeTests : IDisposable
         Assert.True(core.Video.Number > 0);
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Explains_a_damaged_or_missing_game(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -148,12 +159,31 @@ public sealed class CartridgeTests : IDisposable
         Assert.Contains("could not be opened", Assert.Throws<EmulationException>(() => Engine.Open(system, bad + "x", _folder)).Message);
     }
 
-    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
     public void Rejects_a_damaged_battery_save(SystemId system)
     {
         var rom = TestRom.For(system);
         string path = Write(rom);
         Assert.Contains("save file", Assert.Throws<EmulationException>(() => Engine.Open(system, path, _folder, [1, 2, 3, 4, 5, 6])).Message);
+    }
+
+    [Fact]
+    public void Touching_the_lower_DS_screen_reaches_the_game()
+    {
+        using var core = Open(TestRom.For(SystemId.Ds));
+        core.Run(20);
+        // While touched, the program colors the lower screen red = x / 8, green = y / 8, each in steps of 8.
+        uint Lower(PointerState pointer) { core.Run(5, new Held { Touch = pointer }); var v = core.Video; return v.Pixels[300 * v.Width + 128] & 0xF8F8F8; }
+        Assert.Equal(0u, Lower(PointerState.None));
+        Assert.Equal(0x806000u, Lower(new(0.5, 0.75, true)));
+        Assert.Equal(0x409000u, Lower(new(0.25, 0.875, true)));
+        Assert.Equal(0x400000u, Lower(new(0.25, 0.2, true))); // a stroke that leaves the screen stays at its edge
+        Assert.Equal(0u, Lower(new(0.25, 0.2, false)));
+        Assert.Equal(0u, Lower(new(0.5, 0.25, true)));       // starting on the upper screen does nothing
+        Assert.Equal(0u, Lower(new(0.5, 0.75, true)));       // even when it then moves down
+        Assert.Equal(0u, Lower(new(0.5, 0.75, false)));
+        Assert.Equal(0x806000u, Lower(new(0.5, 0.75, true)));
     }
 
     [Fact]

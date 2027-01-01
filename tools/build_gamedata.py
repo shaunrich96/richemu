@@ -2,7 +2,7 @@
 """Turns libretro-database .dat files into the small tables RichEMU ships.
 
 usage: build_gamedata.py <folder with the metadat subfolders>
-Output rows: keys (CRCs, or serials for PSP; space separated), name, region, developer, publisher, genre, date, players.
+Output rows: keys (CRCs, or serials for discs; space separated), name, region, developer, publisher, genre, date, players.
 """
 import gzip, re, sys
 from collections import defaultdict
@@ -11,6 +11,8 @@ from pathlib import Path
 SYSTEMS = {
     "nes": "Nintendo - Nintendo Entertainment System", "snes": "Nintendo - Super Nintendo Entertainment System",
     "genesis": "Sega - Mega Drive - Genesis", "n64": "Nintendo - Nintendo 64", "psp": "Sony - PlayStation Portable",
+    "gameboy": "Nintendo - Game Boy", "gameboycolor": "Nintendo - Game Boy Color", "gba": "Nintendo - Game Boy Advance", "ds": "Nintendo - Nintendo DS",
+    "ps1": "Sony - PlayStation", "saturn": "Sega - Saturn", "dreamcast": "Sega - Dreamcast", "gamecube": "Nintendo - GameCube", "xbox": "Microsoft - Xbox",
 }
 FIELDS = {"developer": "developer", "publisher": "publisher", "genre": "genre",
           "releaseyear": "releaseyear", "releasemonth": "releasemonth", "maxusers": "users"}
@@ -29,6 +31,26 @@ def quoted(block, key):
     return found.group(1).strip() if found else ""
 
 
+# Discs are far too big to checksum, so they are found by the serial number that the disc itself carries.
+DISCS = {"psp", "ps1", "saturn", "dreamcast", "gamecube", "xbox"}
+
+
+def own_serials(short, block):
+    """The serial numbers as the game files spell them."""
+    found = re.findall(r'serial "([^"]+)"', block)
+    if short == "ds":
+        return {s for s in found if re.fullmatch(r"[A-Z0-9]{4}", s)}
+    if short == "gamecube":
+        return {m[1] for s in found if (m := re.search(r"DOL-([A-Z0-9]{4})", s))}
+    if short == "ps1":
+        return {m[1] + m[2] for s in found if (m := re.match(r"([A-Z]{4})-?(\d{5})", s.upper()))}
+    if short == "xbox":
+        return {m[1] + m[2] for s in found if (m := re.match(r"([A-Z0-9]{2})-?(\d{3})", s.upper()))}
+    if short in ("saturn", "dreamcast"):
+        return {re.sub(r"[^A-Z0-9]", "", s.upper()).removeprefix("MK") for s in found}
+    return set()
+
+
 def keys_of(block, psp):
     if psp:
         return {re.sub(r"[^A-Z0-9]", "", s.upper()) for s in re.findall(r'serial "([^"]+)"', block)}
@@ -36,12 +58,12 @@ def keys_of(block, psp):
 
 
 for short, name in SYSTEMS.items():
-    psp, games = short == "psp", defaultdict(set)
+    psp, games = short in DISCS, defaultdict(set)
     region = {}
     for folder in ("no-intro", "redump"):
         for block in blocks(source / folder / f"{name}.dat"):
             title = quoted(block, "name")
-            games[title] |= keys_of(block, psp)
+            games[title] |= (keys_of(block, psp) if short == "psp" or not psp else set()) | own_serials(short, block)
             region[title] = quoted(block, "region") or region.get(title, "")
     details = {}
     for folder, key in FIELDS.items():
@@ -68,6 +90,12 @@ for short, name in SYSTEMS.items():
         rows.append("\t".join(f.replace("\t", " ").replace("\n", " ") for f in row))
     target.mkdir(parents=True, exist_ok=True)
     with open(target / f"{short}.tsv.gz", "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as out:
-        out.write(("\n".join(sorted(rows)) + "\n").encode())
+        # Regional releases can share a serial number, and the app uses the first one listed.
+        def rank(row):
+            title, region = row.split("\t")[1:3]
+            where = 0 if "USA" in region else 1 if "Europe" in region or "World" in region else 2 if "Japan" in region else 3
+            return (bool(re.search(r"\((Demo|Beta|Proto|Sample|Kiosk)", title)), where, title) if short in DISCS - {"psp"} or short == "ds" else row
+        rows.sort(key=rank)
+        out.write(("\n".join(rows) + "\n").encode())
     have = sum(1 for r in rows if r.split("\t")[4])
     print(f"{short}: {len(rows)} games, {have} with publisher")

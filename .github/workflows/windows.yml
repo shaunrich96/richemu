@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [ares, ppsspp, achievements]
+        name: [ares, ppsspp, mgba, melonds, achievements]
     env:
       RICHEMU_RELEASE: "1"
       RICHEMU_JOBS: "4"
@@ -29,6 +29,7 @@ jobs:
         run: |
           folder=${{ matrix.name }}
           [ "$folder" = achievements ] && folder=rcheevos
+          [ "$folder" = melonds ] && folder=melonDS
           git submodule update --init --depth 1 third_party/$folder
           if [ "${{ matrix.name }}" = ppsspp ]; then
             cd third_party/ppsspp
@@ -60,6 +61,10 @@ jobs:
             clang=$(cygpath -m "$vs/VC/Tools/Llvm/x64/bin/clang-cl.exe")
             "$clang" --version
             python native/build.py ares -G Ninja "-DCMAKE_C_COMPILER=$clang" "-DCMAKE_CXX_COMPILER=$clang" -DARES_UNITY_CORES=ON
+          elif [[ "${{ matrix.name }}" =~ ^(mgba|melonds)$ ]]; then
+            # melonDS only supports GCC on Windows. Its runtime is linked in, so nothing extra has to be shipped.
+            gcc --version | head -1
+            python native/build.py ${{ matrix.name }} -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           else
             python native/build.py ${{ matrix.name }} -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           fi
@@ -131,7 +136,8 @@ jobs:
                   runtime = re.match(r"(msvcp|vcruntime|concrt|libc\+\+|libunwind)", need, re.I)
                   if runtime and not local: bad.append(f"{dll.name} needs {need}, which is not included")
                   if not runtime and not local and not (system / need).exists() and not need.lower().startswith("api-ms-"): bad.append(f"{dll.name} needs {need}, which Windows doesn't have")
-          assert len(list((root / "engines").glob("*.dll"))) == 3, "an engine is missing"
+          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
+          assert not missing, f"engines are missing: {missing}"
           assert not bad, "\n".join(bad)
       - name: Start the finished program
         shell: bash
@@ -142,7 +148,7 @@ jobs:
           app=dist/RichEMU-win-x64/RichEMU.exe
           failed=0
           for try in 1 2 3 4; do
-            for rom in Nes.nes Snes.sfc Genesis.md; do
+            for rom in Nes.nes Snes.sfc Genesis.md GameBoyColor.gbc Gba.gba Ds.nds; do
               name=${rom%.*}
               export RICHEMU_TEST_SCRIPT="1500:expect game; 1600:shot shots/$name-game.png; 2000:down button:Back; 2000:down button:Start; 3200:up button:Back; 3200:up button:Start; 3600:shot shots/$name-pause.png; 3700:expect menu; 3800:down button:South; 4000:up button:South; 4600:expect game; 4700:quit"
               timeout 60 "$app" --play-file roms/$rom --windowed 2> result.txt || { failed=1; echo "FAILED, try $try"; }
@@ -161,7 +167,7 @@ jobs:
           test $failed -eq 0
           unset RICHEMU_TEST_SCRIPT
           RICHEMU_APP_SCRIPT="2000:folder $(cygpath -w "$PWD/roms"); 6000:shot shots/library.png; 6500:quit" timeout 90 "$app"
-          ls -la shots; test "$(ls shots | wc -l)" -eq 7
+          ls -la shots; test "$(ls shots | wc -l)" -eq 13
       - name: Build the installer
         shell: pwsh
         run: |
@@ -182,7 +188,7 @@ jobs:
           function Install { $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /TASKS=desktopicon /LOG=setup.log" -Wait -PassThru; Check ($p.ExitCode -eq 0) "setup finished" }
           Install
           Check (Test-Path "$app\RichEMU.exe") "program is in $app"
-          Check ((Get-ChildItem "$app\engines\*.dll").Count -eq 3) "all three engines are installed"
+          Check ((Get-ChildItem "$app\engines\*.dll").Count -eq (Get-ChildItem dist\RichEMU-win-x64\engines\*.dll).Count) "all engines are installed"
           Check (Test-Path $menu) "Start menu entry"
           Check (Test-Path $desktop) "desktop icon"
           Remove-Item Env:RICHEMU_HOME -ErrorAction SilentlyContinue

@@ -10,6 +10,8 @@ public class EngineCollection;
 public sealed class Held(params EmuButton[] buttons) : IInputState
 {
     public short X, Y;
+    public PointerState Touch { get; init; } = PointerState.None;
+    public PointerState Pointer(int player) => player == 0 ? Touch : PointerState.None;
     public bool Button(int player, EmuButton button) => player == 0 && buttons.Contains(button);
     public (short X, short Y) Stick(int player) => player == 0 ? (X, Y) : ((short)0, (short)0);
 }
@@ -39,7 +41,7 @@ public static class Engine
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "RichEMU.slnx"))) root = root.Parent;
-        string rid = OperatingSystem.IsWindows() ? "win-x64" : "osx-arm64";
+        string rid = OperatingSystem.IsWindows() ? "win-x64" : OperatingSystem.IsMacOS() ? "osx-arm64" : "linux-x64";
         if (Environment.GetEnvironmentVariable("RICHEMU_ENGINES") is null)
             Environment.SetEnvironmentVariable("RICHEMU_ENGINES", Path.Combine(root!.FullName, "build", "native", rid));
     }
@@ -63,6 +65,7 @@ public static class Engine
     public static uint CenterPixel(this IEmulatorCore core)
     {
         var video = core.Video;
-        return video.Pixels[video.Height / 2 * video.Width + video.Width / 2];
+        // The DS has two screens in one picture; take the middle of the upper one.
+        return video.Pixels[video.Height / (video.Height > video.Width ? 4 : 2) * video.Width + video.Width / 2];
     }
 }

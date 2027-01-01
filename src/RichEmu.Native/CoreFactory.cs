@@ -13,10 +13,16 @@ public static class CoreFactory
 
     public static IEmulatorCore Create(SystemId system)
     {
-        string name = system == SystemId.Psp ? "richemu_ppsspp" : "richemu_ares";
+        string name = system switch
+        {
+            SystemId.Psp => "richemu_ppsspp",
+            SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba => "richemu_mgba",
+            SystemId.Ds => "richemu_melonds",
+            _ => "richemu_ares",
+        };
         return new NativeCore(system, LibraryPath(name));
     }
 
     public static string LibraryPath(string name) => Path.Combine(EngineFolder,
-        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".dll" : $"lib{name}.dylib");
+        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".dll" : OperatingSystem.IsMacOS() ? $"lib{name}.dylib" : $"lib{name}.so");
 }
