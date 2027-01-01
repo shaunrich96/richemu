@@ -1,0 +1,508 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using RichEmu.Achievements;
+using RichEmu.Core;
+using RichEmu.Core.Storage;
+using RichEmu.Library;
+using RichEmu.Player;
+
+namespace RichEmu.App;
+
+public sealed partial class LibraryWindow : Window
+{
+    private enum Shelf { All, Recent, Favorites }
+
+    /// <summary>Set when a desktop shortcut's game has moved, so the library opens on it.</summary>
+    public static string? StartWithMissing { get; set; }
+
+    private readonly AppPaths _paths = AppPaths.Default;
+    private readonly LibraryDb _db;
+    private readonly LibraryScanner _scanner;
+    private readonly MetadataService _metadata;
+    private readonly Pictures _pictures = new();
+    private readonly PadDriver? _pads;
+    private readonly CancellationTokenSource _closing = new();
+
+    private readonly StackPanel _rail = new() { Spacing = 2 };
+    private readonly ListBox _rows = new() { Background = Brushes.Transparent, Padding = new Thickness(18, 4, 6, 24) };
+    private readonly ContentControl _details = new();
+    private readonly Panel _overlay = new() { IsVisible = false };
+    private readonly TextBox _search = new() { Width = 260, Height = 42, FontSize = 17, VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _heading = new() { FontSize = 40, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _status = new() { FontSize = 15, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly Panel _middle = new();
+
+    private IReadOnlyList<Game> _all = [];
+    private List<Game> _shown = [];
+    private Shelf _shelf = Shelf.All;
+    private SystemId? _system;
+    private Game? _selected;
+    private int _columns = 1;
+    private ConsoleTheme _theme = ConsoleTheme.For(null);
+    private bool _playing, _fetching;
+    private IInputElement? _focusBeforeOverlay;
+
+    public LibraryWindow()
+    {
+        Title = "RichEMU";
+        (Width, Height, MinWidth, MinHeight) = (1360, 800, 900, 560);
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        _db = new LibraryDb(_paths.Library);
+        _scanner = new LibraryScanner(_db, _paths.Art);
+        _metadata = new MetadataService(_paths.Art, Program.Version);
+        XYFocus.SetNavigationModes(this, XYFocusNavigationModes.Enabled);
+
+        _rows.ItemTemplate = new FuncDataTemplate<Game[]>((row, _) => BuildRow(row));
+        _rows.Styles.Add(new Style(s => s.OfType<ListBoxItem>())
+        {
+            Setters = { new Setter(PaddingProperty, new Thickness(0)), new Setter(FocusableProperty, false), new Setter(BackgroundProperty, Brushes.Transparent) },
+        });
+        // The list only arranges rows; the games in it are what react to the pointer.
+        foreach (string state in new[] { ":pointerover", ":selected", ":pressed" })
+            _rows.Styles.Add(new Style(s => s.OfType<ListBoxItem>().Class(state).Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>())
+                { Setters = { new Setter(Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, Brushes.Transparent) } });
+        ScrollViewer.SetHorizontalScrollBarVisibility(_rows, ScrollBarVisibility.Disabled);
+        _rows.SizeChanged += (_, e) => { int columns = Columns(e.NewSize.Width); if (columns != _columns) { _columns = columns; FillRows(); } };
+        _search.PlaceholderText = "Search";
+        _search.TextChanged += (_, _) => Refresh();
+        Avalonia.Automation.AutomationProperties.SetName(_search, "Search your games");
+
+        var top = new DockPanel { Margin = new Thickness(26, 22, 24, 10), LastChildFill = true };
+        DockPanel.SetDock(_search, Dock.Right);
+        top.Children.Add(_search);
+        _status.Margin = new Thickness(18, 10, 18, 0);
+        top.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { _heading, _status } });
+        DockPanel.SetDock(top, Dock.Top);
+        var center = new DockPanel { Children = { top, _middle } };
+        var railHost = new ScrollViewer { Content = _rail, Width = 216 };
+        var side = new ScrollViewer { Content = _details, Width = 350 };
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        Grid.SetColumn(center, 1); Grid.SetColumn(side, 2);
+        layout.Children.AddRange([railHost, center, side]);
+        Content = new Panel { Children = { layout, _overlay } };
+
+        AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
+        Opened += async (_, _) =>
+        {
+            if (StartWithMissing is { } missing) { _db.SetMissing(missing, true); Reload(); _selected = _all.FirstOrDefault(g => g.Id == missing); ShowDetails(); SayBriefly($"{_selected?.Title} has moved. Choose Find the file."); }
+            FocusSelected();
+            RunTestScript();
+            await ScanAsync();
+        };
+        Closed += (_, _) => { _closing.Cancel(); _pads?.Dispose(); _account?.Dispose(); _metadata.Dispose(); _db.Dispose(); };
+        try { _pads = new PadDriver(this); _pads.PadsChanged += ShowStatus; }
+        catch (DllNotFoundException) { } // keyboard and mouse still work
+        Reload();
+    }
+
+    private static int Columns(double width) => Math.Max(1, (int)((width - 28) / GameTile.Pitch));
+    private static SolidColorBrush Brush(Color color, double opacity = 1) => new(color, opacity);
+
+    // ---- what is shown
+
+    private void Reload()
+    {
+        _all = _db.Games();
+        if (_selected is not null) _selected = _all.FirstOrDefault(g => g.Id == _selected.Id);
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        string[] words = (_search.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        IEnumerable<Game> games = _shelf switch
+        {
+            Shelf.Recent => _all.Where(g => g.LastPlayed is not null).OrderByDescending(g => g.LastPlayed).Take(40),
+            Shelf.Favorites => _all.Where(g => g.Favorite),
+            _ => _all.Where(g => _system is null || g.System == _system),
+        };
+        _shown = [.. games.Where(g => words.All(w => g.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase)))];
+        if (_selected is null || !_shown.Contains(_selected)) _selected = _shown.FirstOrDefault();
+        ApplyTheme();
+        BuildRail();
+        FillRows();
+        ShowDetails();
+        ShowStatus();
+    }
+
+    private void ApplyTheme()
+    {
+        _theme = ConsoleTheme.For(_shelf == Shelf.All ? _system : null);
+        RequestedThemeVariant = _theme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Background = Brush(_theme.Room);
+        Foreground = Brush(_theme.Ink);
+        _status.Foreground = Brush(_theme.Soft);
+        Styles.Clear();
+        void Rule(Func<Selector?, Selector> selector, params (AvaloniaProperty Property, object Value)[] values)
+        {
+            var style = new Style(selector);
+            foreach (var (property, value) in values) style.Setters.Add(new Setter(property, value));
+            Styles.Add(style);
+        }
+        void Presenter(string name, string state, Color background, Color ink) => Rule(
+            s => s.OfType<Button>().Class(name).Class(state).Template().OfType<Avalonia.Controls.Presenters.ContentPresenter>(),
+            (Avalonia.Controls.Presenters.ContentPresenter.BackgroundProperty, Brush(background)), (Avalonia.Controls.Presenters.ContentPresenter.ForegroundProperty, Brush(ink)));
+        var hover = Color.FromArgb(0x24, _theme.Ink.R, _theme.Ink.G, _theme.Ink.B);
+        var railInk = Color.FromUInt32(0xFFF4F4F1);
+        foreach (string name in new[] { "tile", "plain" })
+        {
+            Rule(s => s.OfType<Button>().Class(name), (ForegroundProperty, Brush(_theme.Ink)));
+            Presenter(name, ":pointerover", hover, _theme.Ink);
+            Presenter(name, ":focus", _theme.Accent, _theme.OnAccent);
+        }
+        Presenter("tile", "selected", hover, _theme.Ink);
+        Presenter("tile", ":focus", _theme.Accent, _theme.OnAccent);
+        Rule(s => s.OfType<Button>().Class("rail"), (ForegroundProperty, Brush(railInk, 0.78)));
+        Presenter("rail", ":pointerover", Color.FromArgb(0x1E, 255, 255, 255), railInk);
+        Presenter("rail", "current", _theme.Room, _theme.Ink);
+        Presenter("rail", ":focus", _theme.Accent, _theme.OnAccent);
+        Rule(s => s.OfType<Button>().Class("play"), (BackgroundProperty, Brush(_theme.Accent)), (ForegroundProperty, Brush(_theme.OnAccent)));
+        Presenter("play", ":pointerover", _theme.Accent, _theme.OnAccent);
+        Presenter("play", ":focus", _theme.Ink, _theme.Room);
+        ((ScrollViewer)_rail.Parent!).Background = Brush(_theme.Rail);
+    }
+
+    private void BuildRail()
+    {
+        _rail.Children.Clear();
+        _rail.Children.Add(new TextBlock { Text = "RichEMU", FontSize = 30, FontWeight = FontWeight.Bold, Foreground = Brushes.White, Margin = new Thickness(20, 24, 0, 22) });
+        void Entry(string name, int count, bool current, Action choose)
+        {
+            var text = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { new TextBlock { Text = name, FontSize = 21 } } };
+            var number = new TextBlock { Text = count.ToString(), FontSize = 16, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(number, 1);
+            text.Children.Add(number);
+            var button = Flat("rail", text, choose);
+            button.Tag = name;
+            if (current) button.Classes.Add("current");
+            Avalonia.Automation.AutomationProperties.SetName(button, $"{name}, {count} games");
+            _rail.Children.Add(button);
+        }
+        void Choose(Shelf shelf, SystemId? system) { (_shelf, _system, _selected) = (shelf, system, null); string? name = (FocusManager?.GetFocusedElement() as Button)?.Tag as string; Refresh(); _rail.Children.OfType<Button>().FirstOrDefault(b => Equals(b.Tag, name))?.Focus(); }
+        Entry("All games", _all.Count, _shelf == Shelf.All && _system is null, () => Choose(Shelf.All, null));
+        Entry("Recently played", Math.Min(40, _all.Count(g => g.LastPlayed is not null)), _shelf == Shelf.Recent, () => Choose(Shelf.Recent, null));
+        Entry("Favorites", _all.Count(g => g.Favorite), _shelf == Shelf.Favorites, () => Choose(Shelf.Favorites, null));
+        _rail.Children.Add(new Border { Height = 18 });
+        foreach (var system in Enum.GetValues<SystemId>())
+            Entry(ControlNames.Of(system), _all.Count(g => g.System == system), _shelf == Shelf.All && _system == system, () => Choose(Shelf.All, system));
+        _rail.Children.Add(new Border { Height = 18 });
+        void Tool(string name, Action open) { var b = Flat("rail", new TextBlock { Text = name, FontSize = 19 }, open); b.Tag = name; _rail.Children.Add(b); }
+        Tool("Controls", () => _ = Launch(["--controls"], null));
+        Tool("Settings", ShowSettings);
+    }
+
+    private void FillRows()
+    {
+        _heading.Text = _shelf switch { Shelf.Recent => "Recently played", Shelf.Favorites => "Favorites", _ => _system is { } s ? ControlNames.Of(s) : "All games" };
+        _middle.Children.Clear();
+        if (_shown.Count == 0) { _middle.Children.Add(EmptyShelf()); return; }
+        _rows.ItemsSource = _shown.Chunk(_columns).ToList();
+        _middle.Children.Add(_rows);
+    }
+
+    private Control BuildRow(Game[]? row)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = GameTile.Pitch - GameTile.ArtWidth - 16 };
+        foreach (var game in row ?? [])
+        {
+            var tile = new GameTile(game, _metadata, _pictures);
+            if (game.Id == _selected?.Id) tile.Classes.Add("selected");
+            tile.GotFocus += (_, _) => Select(game);
+            tile.Click += (_, _) => Play(game);
+            panel.Children.Add(tile);
+        }
+        return panel;
+    }
+
+    private Control EmptyShelf()
+    {
+        bool none = _all.Count == 0;
+        string title = none ? "Add your games" : "Nothing here yet";
+        string text = none ? "Choose the folder that holds your NES, SNES, Genesis, Nintendo 64 and PSP games. RichEMU reads the files and never changes them."
+            : !string.IsNullOrWhiteSpace(_search.Text) ? "No game matches that search." : _shelf == Shelf.Favorites ? "Press Favorite on a game to keep it here."
+            : _shelf == Shelf.Recent ? "Games you play will show up here." : $"No {_heading.Text} games were found in your folders.";
+        var panel = new StackPanel { Spacing = 14, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(26, 60, 0, 0) };
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 30, FontWeight = FontWeight.Bold });
+        panel.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, LineHeight = 25, FontSize = 18 });
+        if (none || _shelf == Shelf.All && string.IsNullOrWhiteSpace(_search.Text)) panel.Children.Add(Flat("play", "Add a game folder", AddFolder));
+        return panel;
+    }
+
+    private void Select(Game game)
+    {
+        if (_selected?.Id == game.Id && _details.Content is not null) return;
+        _selected = game;
+        foreach (var tile in _rows.GetVisualDescendants().OfType<GameTile>()) tile.Classes.Set("selected", tile.Game.Id == game.Id);
+        ShowDetails();
+    }
+
+    private static Button Flat(string name, object content, Action action)
+    {
+        var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = name == "play" ? HorizontalAlignment.Center : HorizontalAlignment.Stretch };
+        if (name == "play") { button.FontSize = 20; button.FontWeight = FontWeight.Bold; }
+        button.Classes.Add(name);
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private void ShowDetails()
+    {
+        if (_selected is not { } game) { _details.Content = null; return; }
+        var panel = new StackPanel { Spacing = 12, Margin = new Thickness(18, 26, 26, 30) };
+        TextBlock Text(string text, double size, bool soft = false) => new() { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap, LineHeight = size * 1.35, Foreground = Brush(soft ? _theme.Soft : _theme.Ink) };
+
+        if (_metadata.BestArt(game.Id) is { } path)
+        {
+            var image = new Image { MaxHeight = 280, HorizontalAlignment = HorizontalAlignment.Left, Stretch = Stretch.Uniform, Source = _pictures.Ready(path, 620) };
+            if (image.Source is null) _ = Load();
+            async Task Load() => image.Source = await _pictures.LoadAsync(path, 620);
+            panel.Children.Add(image);
+        }
+        var title = Text(game.Title, 29);
+        title.FontWeight = FontWeight.Bold;
+        title.LineHeight = 33;
+        panel.Children.Add(title);
+
+        if (game.Missing)
+        {
+            panel.Children.Add(Text("This game's file is no longer where it was.", 17));
+            panel.Children.Add(Flat("play", "Find the file", () => Locate(game)));
+        }
+        else panel.Children.Add(Flat("play", "Play", () => Play(game)));
+        panel.Children.Add(new StackPanel
+        {
+            Margin = new Thickness(-16, 0, 0, 0),
+            Children =
+            {
+                Flat("plain", ShortcutService.Available ? "Create desktop shortcut" : "Create desktop shortcut (Windows only)", () => CreateShortcut(game)),
+                Flat("plain", game.Favorite ? "Remove from favorites" : "Favorite", () => { _db.SetFavorite(game.Id, !game.Favorite); Reload(); FocusSelected(); }),
+                Flat("plain", "Edit details", () => EditDetails(game)),
+                Flat("plain", "Fix a wrong match", () => FixMatch(game)),
+            },
+        });
+
+        var facts = new Grid { ColumnDefinitions = new ColumnDefinitions("104,*") };
+        void Fact(string name, string value)
+        {
+            if (value.Length == 0) return;
+            int row = facts.RowDefinitions.Count;
+            facts.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var (a, b) = (Text(name, 16, soft: true), Text(value, 16));
+            (a.Margin, b.Margin) = (new Thickness(0, 2), new Thickness(0, 2));
+            Grid.SetRow(a, row); Grid.SetRow(b, row); Grid.SetColumn(b, 1);
+            facts.Children.Add(a); facts.Children.Add(b);
+        }
+        Fact("Console", ControlNames.Of(game.System));
+        Fact("Released", game.Released.Length == 7 && DateTime.TryParse(game.Released + "-01", out var date) ? date.ToString("MMMM yyyy") : game.Released);
+        Fact("Developer", game.Developer);
+        Fact("Publisher", game.Publisher);
+        Fact("Genre", game.Genre);
+        Fact("Players", game.Players);
+        Fact("Region", game.Region);
+        Fact("Played", game.LastPlayed is null ? "" : game.PlayTime.TotalMinutes < 1 ? "Less than a minute" : game.PlayTime.TotalHours < 1 ? $"{game.PlayTime.TotalMinutes:0} minutes" : $"{game.PlayTime.TotalHours:0.0} hours");
+        panel.Children.Add(facts);
+        if (game.Description.Length > 0) panel.Children.Add(Text(game.Description, 16));
+        if (game.DescriptionSource.StartsWith("Wikipedia")) panel.Children.Add(Text("From " + game.DescriptionSource, 13, soft: true));
+
+        var trophies = TrophyFile.Load(_paths, game.Id);
+        if (trophies.Count > 0)
+        {
+            panel.Children.Add(Text($"Trophies: {trophies.Count(t => t.Unlocked)} of {trophies.Count}", 22));
+            foreach (var trophy in trophies)
+            {
+                var line = new StackPanel { Opacity = trophy.Unlocked ? 1 : 0.65, Children = { Text(trophy.Title, 17), Text(trophy.Description, 15, soft: true) } };
+                string badge = Path.Combine(_paths.Badges, Path.GetFileName(Uri.TryCreate(trophy.PictureUrl, UriKind.Absolute, out var url) ? url.AbsolutePath : "none"));
+                var picture = new Image { Width = 44, Height = 44, Margin = new Thickness(0, 0, 12, 0) };
+                if (File.Exists(badge)) _ = LoadBadge();
+                async Task LoadBadge() => picture.Source = await _pictures.LoadAsync(badge, 88);
+                DockPanel.SetDock(picture, Dock.Left);
+                panel.Children.Add(new DockPanel { Children = { picture, line } });
+            }
+        }
+        _details.Content = panel;
+    }
+
+    private string? _activity;
+    private void ShowStatus() => _status.Text = _activity ?? (_pads?.PadName is { } pad ? $"{pad} connected" : "");
+    private void Say(string? text) { _activity = text; ShowStatus(); }
+    private async void SayBriefly(string text) { Say(text); await Task.Delay(6000); if (_activity == text) Say(null); }
+
+    // ---- moving around
+
+    private void OnKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && _overlay.IsVisible) { CloseOverlay(); e.Handled = true; return; }
+        if (e.Key == Key.Escape && _search.IsFocused) { _search.Text = ""; FocusSelected(); e.Handled = true; return; }
+        if (e.Source is not GameTile tile) return;
+        int at = _shown.FindIndex(g => g.Id == tile.Game.Id);
+        int? next = e.Key switch
+        {
+            Key.Left when at % _columns > 0 => at - 1,
+            Key.Right when at % _columns < _columns - 1 && at + 1 < _shown.Count => at + 1,
+            Key.Up when at >= _columns => at - _columns,
+            Key.Down when at / _columns < (_shown.Count - 1) / _columns => Math.Min(at + _columns, _shown.Count - 1),
+            Key.F => -1,
+            _ => null,
+        };
+        if (next is null) return;
+        e.Handled = true;
+        if (next == -1) { _db.SetFavorite(tile.Game.Id, !tile.Game.Favorite); Reload(); FocusSelected(); return; }
+        _selected = _shown[next.Value];
+        FocusSelected();
+        foreach (var other in _rows.GetVisualDescendants().OfType<GameTile>()) other.Classes.Set("selected", other.Game.Id == _selected.Id);
+        ShowDetails();
+    }
+
+    private void FocusSelected()
+    {
+        int at = _selected is null ? -1 : _shown.FindIndex(g => g.Id == _selected.Id);
+        if (at < 0) { Dispatcher.UIThread.Post(() => _middle.GetVisualDescendants().OfType<Button>().FirstOrDefault()?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded); return; }
+        _rows.ScrollIntoView(at / _columns);
+        // The row may only exist after the list has scrolled to it.
+        Dispatcher.UIThread.Post(() => _rows.GetVisualDescendants().OfType<GameTile>().FirstOrDefault(t => t.Game.Id == _selected?.Id)?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
+    }
+
+    // ---- doing things
+
+    private async void Play(Game game)
+    {
+        if (_playing) return;
+        if (!File.Exists(game.Path)) { _db.SetMissing(game.Id, true); Reload(); Locate(game); return; }
+        await Launch(["--play", game.Id], $"Playing {game.Title}");
+        Reload();
+        FocusSelected();
+    }
+
+    private async Task Launch(string[] arguments, string? status)
+    {
+        if (_playing) return;
+        _playing = true;
+        Say(status);
+        try
+        {
+            var (program, prefix) = Program.Self();
+            var start = new ProcessStartInfo(program) { UseShellExecute = false };
+            foreach (string argument in prefix.Concat(arguments)) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start)!;
+            await process.WaitForExitAsync(_closing.Token);
+        }
+        catch (OperationCanceledException) { return; }
+        catch (System.ComponentModel.Win32Exception e) { SayBriefly("RichEMU could not start the game. " + e.Message); return; }
+        finally { _playing = false; }
+        Say(null);
+        Activate();
+    }
+
+    private void CreateShortcut(Game game)
+    {
+        if (!ShortcutService.Available) { SayBriefly("Desktop shortcuts are made on Windows."); return; }
+        try
+        {
+            var (program, prefix) = Program.Self();
+            byte[] picture = _metadata.BestArt(game.Id) is { } art ? File.ReadAllBytes(art) : TilePicture.Draw(game);
+            new ShortcutService(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), program, prefix, _paths).Create(game, _all, picture);
+            SayBriefly($"{game.Title} is on your desktop");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Runtime.InteropServices.COMException) { SayBriefly("The shortcut could not be made. " + e.Message); }
+    }
+
+    private async void AddFolder()
+    {
+        var chosen = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a folder with games", AllowMultiple = true });
+        foreach (var folder in chosen) if (folder.TryGetLocalPath() is { } path) _db.AddFolder(path);
+        if (_overlay.IsVisible) ShowSettings();
+        if (chosen.Count > 0) await ScanAsync();
+    }
+
+    private async void Locate(Game game)
+    {
+        var chosen = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Where is {game.Title}?" });
+        if (chosen.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        var rom = await Task.Run(() => RomIdentifier.Identify(path));
+        if (rom?.Id != game.Id) { SayBriefly($"That file isn't {game.Title}."); return; }
+        _db.Relocate(game.Id, path);
+        Reload();
+        FocusSelected();
+    }
+
+    private bool _scanning;
+    private async Task ScanAsync()
+    {
+        if (_scanning) return;
+        _scanning = true;
+        try
+        {
+            var progress = new Progress<ScanProgress>(p => { if (p.Done < p.Total) Say($"Looking for games: {p.Done + 1} of {p.Total}"); });
+            var result = await _scanner.ScanAsync(_db.Folders, progress, _closing.Token);
+            Say(null);
+            if (result.Unreadable.Count > 0) SayBriefly($"{result.Unreadable.Count} files could not be read");
+            bool hadFocus = FocusManager?.GetFocusedElement() is GameTile or null;
+            Reload();
+            if (hadFocus && !_overlay.IsVisible) FocusSelected();
+        }
+        catch (OperationCanceledException) { return; }
+        finally { _scanning = false; }
+        await FetchMetadataAsync();
+    }
+
+    private async Task FetchMetadataAsync()
+    {
+        if (_fetching) return;
+        _fetching = true;
+        try
+        {
+            await Fetch("Getting artwork", _all.Where(g => g.DescriptionSource.Length == 0 || _metadata.BestArt(g.Id) is null), _metadata.FetchEssentialsAsync);
+            await Fetch("Getting screenshots", _all.Where(g => g.DatabaseName.Length > 0 && !File.Exists(_metadata.ArtPath(g.Id, ArtKind.Title))), _metadata.FetchAsync);
+        }
+        catch (OperationCanceledException) { }
+        catch (HttpRequestException) { SayBriefly("Artwork will be fetched when you're online"); }
+        finally { _fetching = false; }
+    }
+
+    private async Task Fetch(string activity, IEnumerable<Game> games, Func<Game, LibraryDb, CancellationToken, Task<bool>> fetch)
+    {
+        var waiting = games.ToList();
+        int done = 0;
+        await Parallel.ForEachAsync(waiting, new ParallelOptions { MaxDegreeOfParallelism = MetadataService.MaxRequests, CancellationToken = _closing.Token }, async (game, cancel) =>
+        {
+            bool online = await fetch(game, _db, cancel);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                Say(++done < waiting.Count ? $"{activity}: {done} of {waiting.Count}" : null);
+                Update(game.Id);
+            });
+            if (!online) throw new HttpRequestException();
+        });
+    }
+
+    /// <summary>Shows new details of one game without disturbing anything else on screen.</summary>
+    private void Update(string id)
+    {
+        if (_db.Find(id) is not { } game) return;
+        _all = [.. _all.Select(g => g.Id == id ? game : g)];
+        int at = _shown.FindIndex(g => g.Id == id);
+        if (at >= 0) _shown[at] = game;
+        foreach (var tile in _rows.GetVisualDescendants().OfType<GameTile>().Where(t => t.Game.Id == id).ToList())
+        {
+            var row = (StackPanel)tile.Parent!;
+            bool focused = tile.IsFocused;
+            int place = row.Children.IndexOf(tile);
+            var fresh = (GameTile)((StackPanel)BuildRow([game])).Children[0];
+            ((StackPanel)fresh.Parent!).Children.Clear();
+            row.Children[place] = fresh;
+            if (focused) fresh.Focus(NavigationMethod.Directional);
+        }
+        if (_selected?.Id == id) { _selected = game; if (!_details.IsKeyboardFocusWithin) ShowDetails(); }
+    }
+}

@@ -1,0 +1,238 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using RichEmu.Achievements;
+using RichEmu.Core;
+using RichEmu.Core.Storage;
+using RichEmu.Library;
+
+namespace RichEmu.App;
+
+/// <summary>Settings and the editing panels, shown over the library.</summary>
+public sealed partial class LibraryWindow
+{
+    private AchievementService? _account;
+    private DispatcherTimer? _accountTimer;
+
+    private void OpenOverlay(string title, params Control[] content)
+    {
+        if (!_overlay.IsVisible) _focusBeforeOverlay = FocusManager?.GetFocusedElement();
+        var panel = new StackPanel { Spacing = 14, Margin = new Thickness(34, 28, 34, 32) };
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 32, FontWeight = FontWeight.Bold });
+        panel.Children.AddRange(content);
+        _overlay.Children.Clear();
+        _overlay.Children.Add(new Border { Background = new SolidColorBrush(Colors.Black, 0.55) });
+        _overlay.Children.Add(new Border
+        {
+            Width = 560, HorizontalAlignment = HorizontalAlignment.Right, Background = Brush(_theme.Room),
+            Child = new ScrollViewer { Content = panel },
+        });
+        KeyboardNavigation.SetTabNavigation(_overlay, KeyboardNavigationMode.Cycle);
+        _overlay.IsVisible = true;
+        Dispatcher.UIThread.Post(() => panel.GetVisualDescendants().OfType<InputElement>().FirstOrDefault(c => c.Focusable && c is Button or TextBox or ComboBox)?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
+    }
+
+    private void CloseOverlay()
+    {
+        _overlay.IsVisible = false;
+        _overlay.Children.Clear();
+        if (_focusBeforeOverlay is Visual { IsEffectivelyVisible: true } && _focusBeforeOverlay is not GameTile) _focusBeforeOverlay.Focus(NavigationMethod.Directional); else FocusSelected();
+    }
+
+    private TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 16, LineHeight = 22, Foreground = Brush(_theme.Soft) };
+    private static TextBlock Head(string text) => new() { Text = text, FontSize = 22, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 14, 0, 0) };
+
+    private static Control Field(string label, Control input)
+    {
+        Avalonia.Automation.AutomationProperties.SetName(input, label);
+        return new StackPanel { Spacing = 4, Children = { new TextBlock { Text = label, FontSize = 16 }, input } };
+    }
+
+    // ---- settings
+
+    private void ShowSettings()
+    {
+        var settings = AppSettings.Load(_paths.Settings);
+        void Keep(Func<AppSettings, AppSettings> change) { settings = change(settings); settings.Save(_paths.Settings); }
+        Control Choice<T>(string label, (string Name, T Value)[] options, T current, Action<T> changed)
+        {
+            var box = new ComboBox { ItemsSource = options.Select(o => o.Name).ToList(), SelectedIndex = Math.Max(0, Array.FindIndex(options, o => Equals(o.Value, current))), HorizontalAlignment = HorizontalAlignment.Stretch };
+            box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) changed(options[box.SelectedIndex].Value); };
+            return Field(label, box);
+        }
+
+        var folders = new StackPanel { Spacing = 4 };
+        foreach (string folder in _db.Folders)
+        {
+            var remove = Flat("plain", "Remove", () => { _db.RemoveFolder(folder); ShowSettings(); });
+            Avalonia.Automation.AutomationProperties.SetName(remove, $"Remove {folder}");
+            remove.HorizontalAlignment = HorizontalAlignment.Right;
+            DockPanel.SetDock(remove, Dock.Right);
+            folders.Children.Add(new DockPanel { Children = { remove, new TextBlock { Text = folder, TextTrimming = TextTrimming.PrefixCharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } } });
+        }
+        if (_db.Folders.Count > 0) folders.Children.Add(Note("Removing a folder keeps its games in the library. Nothing is deleted from your computer."));
+
+        OpenOverlay("Settings",
+            Head("Game folders"), folders, Flat("play", "Add a game folder", AddFolder), Flat("plain", "Look for new games now", () => { CloseOverlay(); _ = ScanAsync(); }),
+            Head("RetroAchievements"), AccountPanel(),
+            Head("Picture"),
+            Choice("Picture size", [("Fit the screen", ScaleMode.Fit), ("Whole pixels", ScaleMode.WholePixels), ("Stretch", ScaleMode.Stretch)], settings.Scale, v => Keep(s => s with { Scale = v })),
+            Choice("Look", [("Sharp", false), ("Smooth", true)], settings.Smooth, v => Keep(s => s with { Smooth = v })),
+            Choice("Nintendo 64 detail", [("Original", 1), ("2x", 2), ("4x, needs a strong graphics card", 4)], settings.N64Scale, v => Keep(s => s with { N64Scale = v })),
+            Choice("PSP detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x", 4)], settings.PspScale, v => Keep(s => s with { PspScale = v })),
+            Head("Genesis controller"),
+            Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
+            Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay));
+    }
+
+    private static string Credits => $"""
+        RichEMU {Program.Version}
+        NES, SNES, Genesis and Nintendo 64 games run on ares (ISC license). PSP games run on PPSSPP (GPL 2.0 or later), so RichEMU as a whole is under the GPL and its source code must be offered to anyone you give it to.
+        Trophies by RetroAchievements (rcheevos, MIT license).
+        Game names and details from libretro-database (CC BY-SA 4.0), artwork from the libretro thumbnails project, descriptions from Wikipedia (CC BY-SA 4.0).
+        The full licenses are in the licenses folder.
+        """;
+
+    private Control AccountPanel()
+    {
+        var panel = new StackPanel { Spacing = 10 };
+        void Fill()
+        {
+            panel.Children.Clear();
+            if (_account?.Account is { } account)
+            {
+                panel.Children.Add(Note($"Signed in as {account.Name}, {account.Score} softcore points. Trophies are earned in softcore mode."));
+                panel.Children.Add(Flat("plain", "Sign out", () => { _account.Logout(); Fill(); }));
+                return;
+            }
+            var (user, password) = (new TextBox(), new TextBox { PasswordChar = '\u2022' });
+            var problem = Note("");
+            problem.IsVisible = false;
+            Button? button = null;
+            async void SignIn()
+            {
+                if (string.IsNullOrWhiteSpace(user.Text) || string.IsNullOrEmpty(password.Text)) { problem.Text = "Enter your RetroAchievements username and password."; problem.IsVisible = true; return; }
+                button!.IsEnabled = false;
+                string? error = await _account!.LoginAsync(user.Text.Trim(), password.Text);
+                password.Text = "";
+                button.IsEnabled = true;
+                if (error is null) { Fill(); return; }
+                problem.Text = error;
+                problem.IsVisible = true;
+            }
+            button = Flat("play", "Sign in", SignIn);
+            panel.Children.AddRange([Note("Sign in to earn trophies while you play. Your password goes only to RetroAchievements and isn't kept."),
+                Field("Username", user), Field("Password", password), problem, button]);
+            if (!AccountStore.CanRemember) panel.Children.Add(Note("On this computer the sign-in can't be remembered after RichEMU closes."));
+        }
+        if (_account is null)
+        {
+            try { _account = new AchievementService(new AccountStore(_paths.Account), Program.Version, Environment.GetEnvironmentVariable("RICHEMU_RA_HOST")); }
+            catch (DllNotFoundException) { return Note("Trophies aren't available in this copy of RichEMU."); }
+            _accountTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Background, (_, _) => _account?.Idle());
+            _accountTimer.Start();
+            _ = Restore();
+        }
+        async Task Restore() { if (await _account!.LoginSavedAsync()) Fill(); }
+        Fill();
+        return panel;
+    }
+
+    // ---- correcting a game
+
+    private void EditDetails(Game game)
+    {
+        (string Label, string Field, string Value)[] fields =
+        [
+            ("Title", "title", game.Title), ("Released", "released", game.Released), ("Developer", "developer", game.Developer), ("Publisher", "publisher", game.Publisher),
+            ("Genre", "genre", game.Genre), ("Players", "players", game.Players), ("Region", "region", game.Region), ("Description", "description", game.Description),
+        ];
+        var boxes = fields.Select(f => new TextBox { Text = f.Value, AcceptsReturn = f.Field == "description", TextWrapping = f.Field == "description" ? TextWrapping.Wrap : TextWrapping.NoWrap, MaxHeight = 200 }).ToList();
+        void Save()
+        {
+            for (int i = 0; i < fields.Length; i++)
+                if ((boxes[i].Text ?? "") != fields[i].Value && !(fields[i].Field == "title" && string.IsNullOrWhiteSpace(boxes[i].Text))) _db.Edit(game.Id, fields[i].Field, boxes[i].Text!.Trim());
+            Reload();
+            CloseOverlay();
+        }
+        OpenOverlay("Edit details", [.. fields.Select((f, i) => Field(f.Label, boxes[i])),
+            Flat("plain", "Choose a different picture", () => ChoosePicture(game)),
+            Flat("play", "Save changes", Save),
+            Flat("plain", "Undo all my changes to this game", () => { _db.UndoEdits(game.Id); Reload(); CloseOverlay(); }),
+            Flat("plain", "Cancel", CloseOverlay)]);
+    }
+
+    private async void ChoosePicture(Game game)
+    {
+        var chosen = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose a picture", FileTypeFilter = [FilePickerFileTypes.ImageAll] });
+        if (chosen.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        try
+        {
+            using (var check = File.OpenRead(path)) using (new Bitmap(check)) { }
+            _metadata.SetCustomArt(game.Id, await File.ReadAllBytesAsync(path));
+            Reload();
+            SayBriefly("Picture changed");
+        }
+        catch (Exception) { SayBriefly("That picture can't be used. Try a PNG or JPEG file."); }
+    }
+
+    private void FixMatch(Game game)
+    {
+        var box = new TextBox { Text = game.Title, PlaceholderText = "Part of the game's name" };
+        var results = new StackPanel { Spacing = 2 };
+        void Search()
+        {
+            results.Children.Clear();
+            var found = GameDatabase.Search(game.System, box.Text ?? "", 30);
+            if (found.Count == 0) results.Children.Add(Note("No game has all of those words. Try fewer."));
+            foreach (var facts in found) results.Children.Add(Flat("plain", new TextBlock { Text = facts.Name, TextWrapping = TextWrapping.Wrap }, () => Use(facts)));
+        }
+        async void Use(GameFacts facts)
+        {
+            _db.Rematch(game.Id, facts);
+            _metadata.Forget(game.Id);
+            Reload();
+            CloseOverlay();
+            SayBriefly($"Now matched to {facts.Name}");
+            if (_db.Find(game.Id) is not { } updated) return;
+            await _metadata.FetchAsync(updated, _db, _closing.Token);
+            Update(game.Id);
+        }
+        box.TextChanged += (_, _) => Search();
+        OpenOverlay("Fix a wrong match", Note("Pick the game this really is. Its name, details and artwork will be replaced."), Field("Search", box), results, Flat("plain", "Cancel", CloseOverlay));
+        Search();
+    }
+
+    // ---- automated checks
+
+    /// <summary>RICHEMU_APP_SCRIPT holds "ms:key Down; ms:text mario; ms:shot file.png; ms:quit" for taking pictures of the library.</summary>
+    private async void RunTestScript()
+    {
+        if (Environment.GetEnvironmentVariable("RICHEMU_APP_SCRIPT") is not { Length: > 0 } script) return;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (string step in script.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            int colon = step.IndexOf(':');
+            int wait = int.Parse(step[..colon]) - (int)clock.ElapsedMilliseconds;
+            if (wait > 0) await Task.Delay(wait);
+            string[] parts = step[(colon + 1)..].Split(' ', 2);
+            switch (parts[0])
+            {
+                case "key": PadDriver.Press(this, Enum.Parse<Key>(parts[1])); break;
+                case "click": this.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Tag, parts[1]) || Equals(b.Content, parts[1])).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); break;
+                case "text": _search.Text = parts[1]; break;
+                case "folder": _db.AddFolder(parts[1]); await ScanAsync(); break;
+                case "shot":
+                    using (var picture = new RenderTargetBitmap(new PixelSize((int)Bounds.Width, (int)Bounds.Height))) { picture.Render(this); picture.Save(parts[1], new PngBitmapEncoderOptions()); }
+                    break;
+                case "quit": Close(); return;
+            }
+        }
+    }
+}

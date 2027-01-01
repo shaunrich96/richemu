@@ -1,3 +1,4 @@
+using Avalonia;
 using RichEmu.Core.Storage;
 using RichEmu.Library;
 using RichEmu.Player;
@@ -15,13 +16,28 @@ public static class Program
         if (options.Error is not null) { PlayerHost.ShowError("RichEMU", options.Error); return 2; }
         if (options.PlayFile is not null) return Play(FromFile(options.PlayFile), options, null);
         if (options.PlayId is not null) return PlayFromLibrary(options);
-        return 0;
+        if (options.Controls) { if (ControlsHost.Run(AppPaths.Default, options.Windowed) is { } problem) { PlayerHost.ShowError("RichEMU", problem); return 1; } return 0; }
+        return LibraryApp.Build().StartWithClassicDesktopLifetime([]);
+    }
+
+    /// <summary>How to start this program again: the .exe itself, or "dotnet RichEMU.dll" during development.</summary>
+    public static (string Program, string[] Arguments) Self()
+    {
+        string program = Environment.ProcessPath!;
+        bool development = Path.GetFileNameWithoutExtension(program).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+        return (program, development ? [typeof(Program).Assembly.Location] : []);
     }
 
     private static int PlayFromLibrary(StartOptions options)
     {
         Game? game;
         using (var db = new LibraryDb(AppPaths.Default.Library)) game = db.Find(options.PlayId!);
+        // The file was moved: open the library on this game, where it can be found again.
+        if (game is not null && !File.Exists(game.Path) && Environment.GetEnvironmentVariable("RICHEMU_TEST_SCRIPT") is null)
+        {
+            LibraryWindow.StartWithMissing = game.Id;
+            return LibraryApp.Build().StartWithClassicDesktopLifetime([]);
+        }
         return Play(game, options, "This game is no longer in your RichEMU library.");
     }
 

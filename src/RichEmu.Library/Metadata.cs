@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using RichEmu.Core;
@@ -54,10 +55,13 @@ public sealed partial class MetadataService : IDisposable
     }
 
     /// <summary>Fills in whatever is missing. Returns false if the network could not be reached.</summary>
-    public async Task<bool> FetchAsync(Game game, LibraryDb db, CancellationToken cancel)
+    public async Task<bool> FetchAsync(Game game, LibraryDb db, CancellationToken cancel) =>
+        await FetchEssentialsAsync(game, db, cancel) && await FetchArtAsync(game, ArtKind.Title, cancel) && await FetchArtAsync(game, ArtKind.Screenshot, cancel);
+
+    /// <summary>Only what the shelf shows: the box and the description.</summary>
+    public async Task<bool> FetchEssentialsAsync(Game game, LibraryDb db, CancellationToken cancel)
     {
-        bool online = true;
-        foreach (var kind in Enum.GetValues<ArtKind>()) online &= await FetchArtAsync(game, kind, cancel);
+        bool online = await FetchArtAsync(game, ArtKind.Box, cancel);
         if (game.Description.Length == 0 && game.DescriptionSource.Length == 0)
         {
             var (reached, text, source) = await FindDescriptionAsync(game.Title, cancel);
@@ -73,12 +77,18 @@ public sealed partial class MetadataService : IDisposable
         if (File.Exists(path) || game.DatabaseName.Length == 0) return true;
         if (File.Exists(none) && DateTime.UtcNow - File.GetLastWriteTimeUtc(none) < RetryMissingAfter) return true;
         string folder = kind switch { ArtKind.Box => "Named_Boxarts", ArtKind.Title => "Named_Titles", _ => "Named_Snaps" };
-        foreach (string name in ArtNames(game.DatabaseName))
+        string system = ThumbnailFolders[game.System];
+        string main = $"https://raw.githubusercontent.com/libretro-thumbnails/{system.Replace(' ', '_')}/master/{folder}/";
+        string backup = $"https://thumbnails.libretro.com/{Uri.EscapeDataString(system)}/{folder}/";
+        string[] names = [.. ArtNames(game.DatabaseName)];
+        foreach (string url in names.Select(n => main + Uri.EscapeDataString(n) + ".png").Append(backup + Uri.EscapeDataString(names[0]) + ".png"))
         {
-            string url = $"https://thumbnails.libretro.com/{Uri.EscapeDataString(ThumbnailFolders[game.System])}/{folder}/{Uri.EscapeDataString(name)}.png";
             var (reached, data) = await GetAsync(url, cancel);
             if (!reached) return false;
-            // A few entries in the collection are text pointers rather than pictures.
+            // Some entries only hold the name of another file that has the picture.
+            if (data is { Length: > 4 and < 300 } && !IsPng(data) && Encoding.UTF8.GetString(data).Trim() is var other && other.EndsWith(".png") && !other.Contains('/'))
+                (reached, data) = await GetAsync(url[..(url.LastIndexOf('/') + 1)] + Uri.EscapeDataString(other), cancel);
+            if (!reached) return false;
             if (data is null || !IsPng(data)) continue;
             AtomicFile.Write(path, data);
             return true;

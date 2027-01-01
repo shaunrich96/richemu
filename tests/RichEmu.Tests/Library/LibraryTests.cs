@@ -251,4 +251,28 @@ public sealed class LibraryTests : IDisposable
         await Task.WhenAll(Enumerable.Range(0, 20).Select(i => service.FindDescriptionAsync("Game " + i, default)));
         Assert.InRange(web.Busiest, 2, 4);
     }
+
+    [Fact]
+    public async Task Finds_psp_homebrew_programs()
+    {
+        _roms.File("My Homebrew.elf", PspTestProgram.Build());
+        var game = Assert.Single(await Scan());
+        Assert.Equal((SystemId.Psp, "My Homebrew"), (game.System, game.Title));
+    }
+
+    [Fact]
+    public async Task Follows_artwork_that_points_to_another_file_and_uses_the_second_site_when_needed()
+    {
+        static HttpResponseMessage Text(string t) => new(HttpStatusCode.OK) { Content = new StringContent(t) };
+        using (var service = new MetadataService(Art, "1", new FakeWeb(url =>
+            url.EndsWith("Named_Boxarts/Game (USA).png") ? Text("Game (Europe).png") : url.EndsWith("Named_Boxarts/Game (Europe).png") ? Png() : NotFound())))
+        {
+            Assert.True(await service.FetchAsync(Known("Game (USA)"), _db, default));
+            Assert.True(File.Exists(service.ArtPath("snes-1", ArtKind.Box)));
+            service.Forget("snes-1");
+        }
+        using var second = new MetadataService(Art, "1", new FakeWeb(url => url.Contains("thumbnails.libretro.com") && url.EndsWith("Named_Boxarts/Game (USA).png") ? Png() : NotFound()));
+        Assert.True(await second.FetchAsync(Known("Game (USA)"), _db, default));
+        Assert.True(File.Exists(second.ArtPath("snes-1", ArtKind.Box)));
+    }
 }

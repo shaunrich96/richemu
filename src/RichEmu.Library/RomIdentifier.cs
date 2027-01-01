@@ -126,7 +126,7 @@ public static class RomIdentifier
         {
             Span<byte> magic = stackalloc byte[4];
             file.Position = 0;
-            if (file.ReadAtLeast(magic, 4, false) < 4 || !magic.SequenceEqual("\x7FELF"u8)) return null;
+            if (file.ReadAtLeast(magic, 4, false) < 4 || !magic.SequenceEqual("\u007FELF"u8)) return null;
         }
         // Homebrew often shares a placeholder serial, so tell those apart by content.
         bool retail = serial.Length == 9 && serial[0] is 'U' or 'N' && serial != "UCJS10041";
