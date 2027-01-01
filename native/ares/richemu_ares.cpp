@@ -62,6 +62,7 @@ struct Host : ares::Platform {
   std::map<std::string, std::string> options;
   std::string error;
   bool graphicsFailed = false;
+  bool lightGun = false;
 
   auto attach(ares::Node::Object node) -> void override {
     if(auto stream = node->cast<ares::Node::Audio::Stream>()) {
@@ -156,6 +157,38 @@ struct Host : ares::Platform {
     port->allocate(device);
     port->connect();
     return true;
+  }
+
+  // A light gun takes the place of the NES's second controller, which is where its games look for it.
+  auto setLightGun(bool use) -> void {
+    if(use == lightGun) return;
+    connect("Controller Port 2", use ? "Zapper" : "Gamepad");
+    lightGun = use;
+  }
+
+  // Touching the picture picks up the gun; pressing anything on the second controller puts it down again.
+  auto updateLightGun() -> void {
+    auto& pointer = pads[0];
+    if(pointer.pointerPressed) setLightGun(true);
+    else if(std::ranges::find(pads[1].buttons, true) != pads[1].buttons.end()) setLightGun(false);
+    if(!lightGun) return;
+
+    auto gun = root->find<ares::Node::Port>("Controller Port 2")->connected();
+    auto screen = root->find<ares::Node::Video::Screen>().front();
+    bool onPicture = pointer.pointerX >= 0 && pointer.pointerX < 1 && pointer.pointerY >= 0 && pointer.pointerY < 1;
+    // The picture shows only part of what the console draws, so count from where that part starts.
+    gun->find<ares::Node::Input::Axis>("X")->setValue(onPicture ? screen->viewportX() + (int)(pointer.pointerX * screen->viewportWidth()) : -1);
+    gun->find<ares::Node::Input::Axis>("Y")->setValue(onPicture ? screen->viewportY() + (int)(pointer.pointerY * screen->viewportHeight()) : -1);
+    gun->find<ares::Node::Input::Button>("Trigger")->setValue(pointer.pointerPressed);
+  }
+
+  // Save states don't say which controller was connected, so they are always made and loaded with the gamepad.
+  template<typename F> auto withoutLightGun(F&& action) {
+    bool used = lightGun;
+    setLightGun(false);
+    auto result = action();
+    setLightGun(used);
+    return result;
   }
 
   auto option(const std::string& name, const std::string& fallback) -> std::string {
@@ -370,6 +403,7 @@ void rich_unload(void) {
   host.console.reset();
   host.controllerPak.reset();
   host.pads = {};
+  host.lightGun = false;
   host.audioQueue.clear();
   host.pixels.clear();
   host.width = host.height = 0;
@@ -379,7 +413,11 @@ void rich_unload(void) {
 }
 
 void rich_reset(void) { if(host.root) host.root->power(true); }
-void rich_run_frame(void) { if(host.root) host.root->run(); }
+void rich_run_frame(void) {
+  if(!host.root) return;
+  if(host.system == RICH_NES) host.updateLightGun();
+  host.root->run();
+}
 
 int rich_status(void) { return host.root ? 0 : 2; }
 
@@ -422,7 +460,7 @@ void rich_get_rumble(int player, uint16_t* strong, uint16_t* weak) {
 
 size_t rich_get_state(uint8_t* data, size_t capacity) {
   if(!host.root) return 0;
-  auto state = host.root->serialize();
+  auto state = host.withoutLightGun([] { return host.root->serialize(); });
   if(data && capacity >= state.size()) memcpy(data, state.data(), state.size());
   return state.size();
 }
@@ -430,7 +468,7 @@ size_t rich_get_state(uint8_t* data, size_t capacity) {
 int rich_set_state(const uint8_t* data, size_t size) {
   if(!host.root || !size) return 0;
   serializer state{data, (u32)size};
-  if(host.root->unserialize(state)) return 1;
+  if(host.withoutLightGun([&] { return host.root->unserialize(state); })) return 1;
   host.error = "This save state does not match this game or this version of RichEMU.";
   return 0;
 }
