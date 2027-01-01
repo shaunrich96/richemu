@@ -1,0 +1,126 @@
+diff --git a/ares/ares/node/video/screen.hpp b/ares/ares/node/video/screen.hpp
+--- a/ares/ares/node/video/screen.hpp
++++ b/ares/ares/node/video/screen.hpp
+@@ -17,6 +17,10 @@
+   auto aspectX() const -> f64 { return _aspectX; }
+   auto aspectY() const -> f64 { return _aspectY; }
+   auto overscan() const -> bool { return _overscan; }
++  auto viewportX() const -> u32 { return _viewportX; }
++  auto viewportY() const -> u32 { return _viewportY; }
++  auto viewportWidth() const -> u32 { return _viewportWidth; }
++  auto viewportHeight() const -> u32 { return _viewportHeight; }
+   auto colors() const -> u32 { return _colors; }
+   auto pixels(bool frame = 0) -> std::span<u32>;
+ 
+diff --git a/ares/fc/controller/zapper/zapper.cpp b/ares/fc/controller/zapper/zapper.cpp
+--- a/ares/fc/controller/zapper/zapper.cpp
++++ b/ares/fc/controller/zapper/zapper.cpp
+@@ -1,4 +1,14 @@
+ Zapper::Zapper(Node::Port port) {
++  //games can ask for the light hundreds of times per frame, and working out a color is slow
++  for(u32 index : range(512)) {
++    n64 color = ppu.color(index);
++    f64 brightness = 0;
++    brightness += ((color >> 32) & 0xffff) * 0.299;
++    brightness += ((color >> 16) & 0xffff) * 0.587;
++    brightness += ((color >>  0) & 0xffff) * 0.114;
++    bright[index] = brightness > 0x80;
++  }
++
+   node    = port->append<Node::Peripheral>("Zapper");
+ 
+   x       = node->append<Node::Input::Axis  >("X");
+@@ -14,65 +24,25 @@
+   if(ppu.screen) ppu.screen->detach(sprite);
+ }
+ 
++//RichEMU: the host sets x, y and trigger before each frame. x and y are the dot being aimed at, counted across the
++//whole drawn picture including its border; negative means off the screen. No crosshair is drawn.
+ auto Zapper::data() -> n3 {
+-  u32 next = ppu.io.ly * 283 + ppu.io.lx;
+   n3 result = 0b000;
++  if(trigger->value()) result.bit(2) = 1;
+ 
+-  platform->input(trigger);
+-  if (trigger->value()) result.bit(2) = 1;
+-
+-  if (next < previous) {
+-    platform->input(x);  //-n = left, 0 = center, +n = right
+-    platform->input(y);  //-n = up,   0 = center, +n = down
+-
+-    if (x->value() != px || y->value() != py) {
+-      px = x->value();
+-      py = y->value();
+-
+-      cx = max(-8, min(256 + 8, px + cx));
+-      cy = max(-8, min(240 + 8, py + cy));
+-
+-      sprite->setPosition(cx, cy);
+-      sprite->setVisible(true);
+-
+-      nx = cx + 8;
+-      ny = cy + 8;
+-    }
+-  }
+-  previous = next;
+-
+-  bool offscreen = nx < 0 || ny < 0 || nx >= 256 || ny >= 240;
+-  if (offscreen) {
+-    result.bit(1) = 1;
+-    return result;
+-  }
+-
+-  u32 *target = ppu.screen->pixels().data();
++  s32 aimX = x->value(), aimY = y->value(), line = ppu.io.ly;
+   u32 count = 0;
+-  for(int y = ny - 8; y <= ny + 8; y++) {
+-    if (y < 0) continue;
+-    if (y <= ppu.io.ly - 18) continue;
+-    if (y > ppu.io.ly) break;
+-
+-    for(int x = nx - 8; x <= nx + 8; x++) {
+-      if (x < 0) continue;
+-      if (x >= 256) break;
+-
+-      n32 offset = y * 283 + x;// y * 283 + x + Region::PAL() ? 18 : 16;
+-      n64 color = ppu.color(target[offset]);
+-      f64 brightness = 0;
+-
+-      brightness += ((color >> 32) & 0xffff) * 0.299;
+-      brightness += ((color >> 16) & 0xffff) * 0.587;
+-      brightness += ((color >>  0) & 0xffff) * 0.114;
+-      if (brightness > 0x80)
+-        count++;
++  if(aimX >= 0 && aimX < 283 && aimY >= 0 && aimY < 240) {
++    auto target = ppu.screen->pixels();
++    //light fades quickly, so only the last few lines drawn are still bright
++    for(s32 py = max(0, max(aimY - 8, line - 17)); py <= min(239, min(aimY + 8, line)); py++) {
++      for(s32 px = max(0, aimX - 8); px <= min(282, aimX + 8); px++) {
++        count += bright[target[py * 283 + px] & 511];
++      }
+     }
+   }
+ 
+-  if (count < 0x40)
+-    result.bit(1) = 1;
+-
++  if(count < 0x40) result.bit(1) = 1;
+   return result;
+ }
+ 
+diff --git a/ares/fc/controller/zapper/zapper.hpp b/ares/fc/controller/zapper/zapper.hpp
+--- a/ares/fc/controller/zapper/zapper.hpp
++++ b/ares/fc/controller/zapper/zapper.hpp
+@@ -13,11 +13,5 @@
+   auto serialize(serializer&) -> void override;
+ 
+ private:
+-  i32 cx = 256 / 2;     //x-coordinate
+-  i32 cy = 240 / 2;     //y-coordinate
+-  i32 px = 0;
+-  i32 py = 0;
+-  u32 nx = 256 / 2;
+-  u32 ny = 240 / 2;
+-  u32 previous = 0;
++  bool bright[512];
+ };

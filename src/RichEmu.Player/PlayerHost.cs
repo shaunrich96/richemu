@@ -27,6 +27,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private readonly PadManager _pads = new();
     private readonly RawPad[] _lastRaw = [new(), new(), new(), new()];
     private readonly InputMapper _padInput, _keyInput;
+    private readonly TouchPointer _touch = new();
     private readonly CombinedInput _input;
     private readonly Menu _menu = new();
     private readonly MenuNavigator _navigator = new();
@@ -63,7 +64,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _mappings.Changed += () => _profiles.Clear();
         _padInput = new InputMapper(player => Profile(PadGuid(player), player));
         _keyInput = new InputMapper(player => Profile(MappingStore.Keyboard, player));
-        _input = new CombinedInput(_padInput, _keyInput);
+        _input = new CombinedInput(_padInput, _keyInput, _touch);
         _controls = new ControlsMenu(_mappings, _pads, _menu, _navigator, _script, (title, text) => Show(title, text, null)) { System = _game.System, GameId = _game.Id };
 
         var core = (NativeCore)CoreFactory.Create(_game.System);
@@ -119,6 +120,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
                 // Alt+Tab and the like: don't let a game run on while the player is elsewhere.
                 if (e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
                 _pads.Handle(e);
+                HandleTouch(e);
             }
             _context.Run();
             _pads.Read();
@@ -136,6 +138,21 @@ public sealed unsafe partial class PlayerHost : IDisposable
         }
         FinishUp();
         if (_script is not null) Console.Error.WriteLine(Timing);
+    }
+
+    private void HandleTouch(in SDL_Event e)
+    {
+        if (e.Type is not (SDL_EventType.SDL_EVENT_FINGER_DOWN or SDL_EventType.SDL_EVENT_FINGER_MOTION or SDL_EventType.SDL_EVENT_FINGER_UP or SDL_EventType.SDL_EVENT_FINGER_CANCELED)) return;
+        ulong finger = (ulong)e.tfinger.fingerID;
+        int width, height;
+        SDL_GetWindowSizeInPixels(_window, &width, &height);
+        float x = e.tfinger.x * width, y = e.tfinger.y * height; // SDL gives fractions of the window
+        switch (e.Type)
+        {
+            case SDL_EventType.SDL_EVENT_FINGER_DOWN: if (!_menu.IsOpen && !_controls.Waiting) _touch.Down(finger, x, y); break;
+            case SDL_EventType.SDL_EVENT_FINGER_MOTION: _touch.Move(finger, x, y); break;
+            default: _touch.Up(finger); break;
+        }
     }
 
     private (TimeSpan Game, TimeSpan Sound, TimeSpan Save, TimeSpan Draw, TimeSpan Show) _spent;
@@ -221,6 +238,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         {
             long start = Stopwatch.GetTimestamp();
             _core.RunFrame(_input);
+            _touch.FrameDone();
             _spent.Game += Stopwatch.GetElapsedTime(start);
             start = Stopwatch.GetTimestamp();
             _achievements?.DoFrame();
@@ -283,6 +301,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         if (_picture != null)
         {
             var area = VideoLayout.Place(video.Width, video.Height, video.Aspect, width, height, _settings.Scale);
+            _touch.Picture = area;
             var target = new SDL_FRect { x = area.X, y = area.Y, w = area.Width, h = area.Height };
             SDL_RenderTexture(_renderer, _picture, null, &target);
         }

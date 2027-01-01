@@ -101,5 +101,6 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
 public sealed class CombinedInput(params IInputState[] sources) : IInputState
 {
     public bool Button(int player, EmuButton button) => sources.Any(s => s.Button(player, button));
+    public PointerState Pointer(int player) => sources.Select(s => s.Pointer(player)).FirstOrDefault(p => p != PointerState.None, PointerState.None);
     public (short X, short Y) Stick(int player) => sources.Select(s => s.Stick(player)).MaxBy(p => p.X * (long)p.X + p.Y * (long)p.Y);
 }

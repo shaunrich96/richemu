@@ -26,6 +26,7 @@ public sealed unsafe partial class PlayerHost
         if (_audio != null) SDL_ClearAudioStream(_audio);
         _autoSaver.Flush();
         _pads.Rumble(0, 0, 0, 0);
+        _touch.Release();
         _navigator.Restart();
         _menu.Open(MainPage);
     }
