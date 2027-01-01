@@ -94,6 +94,7 @@ public sealed partial class LibraryWindow
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             .. DiscordPresence.Available ? [Head("Discord"), Choice("Show the game I'm playing on my Discord profile", [("Yes", true), ("No", false)], settings.ShowOnDiscord, v => Keep(s => s with { ShowOnDiscord = v })),
                 Note("The Discord app has to be open on this computer. A change counts from the next game you start.")] : Array.Empty<Control>(),
+            Head("Updates"), UpdatePanel(settings.AutoUpdate, v => Keep(s => s with { AutoUpdate = v })),
             Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay),
         ]);
     }

@@ -22,6 +22,9 @@ public sealed record AppSettings
     /// <summary>Shows the running game on the player's Discord profile.</summary>
     public bool ShowOnDiscord { get; init; } = true;
 
+    /// <summary>Download new versions and install them when the library opens.</summary>
+    public bool AutoUpdate { get; init; } = true;
+
     public static AppSettings Load(string path)
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new() : new(); }
@@ -54,5 +57,7 @@ public sealed class AppPaths(string root)
     public string Cache => Path.Combine(Root, "cache");
     /// <summary>System files of the consoles that can't start without them. The person puts them here.</summary>
     public string Bios => Path.Combine(Root, "bios");
+    /// <summary>A newer version's installer, waiting to be run.</summary>
+    public string Updates => Path.Combine(Root, "updates");
     public string Badges => Path.Combine(Root, "badges");
 }
