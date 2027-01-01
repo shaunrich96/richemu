@@ -25,6 +25,16 @@ public sealed class CartridgeTests : IDisposable
         Assert.NotEqual(0xFF000000, core.CenterPixel());
     }
 
+    [Theory, InlineData(SystemId.Nes, 256, 240, 1.219), InlineData(SystemId.Snes, 512, 224, 1.306), InlineData(SystemId.Genesis, 1280, 224, 1.306)]
+    public void Shows_only_the_game_without_the_border_around_it(SystemId system, int width, int height, double aspect)
+    {
+        using var core = Open(TestRom.For(system));
+        core.Run(10);
+        var video = core.Video;
+        Assert.Equal((width, height), (video.Width, video.Height));
+        Assert.Equal(aspect, video.Aspect, 3);
+    }
+
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
     public void Holding_A_turns_the_screen_red(SystemId system)
     {

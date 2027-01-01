@@ -345,9 +345,8 @@ int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save
   }
 
   for(auto& node : host.root->find<ares::Node::Debugger::Memory>()) host.memory[(const char*)node->name()] = node;
-  for(auto& node : host.root->find<ares::Node::Setting::Boolean>()) {
-    if(node->name() == "Overscan") node->setValue(false);
-  }
+  // Leave out the border around the game's picture, which a TV's edges would have hidden.
+  for(auto& screen : host.root->find<ares::Node::Video::Screen>()) screen->setOverscan(false);
   host.root->power();
   if(system == RICH_N64) {
     // ares starts its N64 renderer on the first frame, so that is when we learn whether it works.
