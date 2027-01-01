@@ -148,6 +148,10 @@ jobs:
           export RICHEMU_HOME="$(cygpath -w "$PWD/home")"
           app=dist/RichEMU-win-x64/RichEMU.exe
           failed=0
+          # The very first start reads everything from disk and has Windows scan it, which can take over the 1.5 s that
+          # the timed tries below allow. It must work too, just not as fast.
+          RICHEMU_TEST_SCRIPT="8000:expect game; 8500:quit" timeout 60 "$app" --play-file roms/Nes.nes --windowed 2> result.txt || { failed=1; echo "FAILED, first start"; }
+          echo "First start: $(tail -1 result.txt)"
           for try in 1 2 3 4; do
             for rom in Nes.nes Snes.sfc Genesis.md; do
               name=${rom%.*}
@@ -192,7 +196,7 @@ jobs:
           Check (Test-Path $menu) "Start menu entry"
           Check (Test-Path $desktop) "desktop icon"
           Remove-Item Env:RICHEMU_HOME -ErrorAction SilentlyContinue
-          $env:RICHEMU_TEST_SCRIPT = "1500:expect game; 3000:quit"
+          $env:RICHEMU_TEST_SCRIPT = "6000:expect game; 6500:quit"
           $p = Start-Process "$app\RichEMU.exe" "--play-file `"$PWD\roms\Nes.nes`" --windowed" -Wait -PassThru
           Check ($p.ExitCode -eq 0) "installed program plays a game"
           Remove-Item Env:RICHEMU_TEST_SCRIPT
@@ -211,7 +215,7 @@ jobs:
           Set-Content "$updates\ready.json" "{`"Version`":`"99.0.0`",`"Sha256`":`"$hash`",`"Tried`":false}"
           Set-Content "$app\engines\old.dll" "left over"
           Remove-Item $desktop
-          $env:RICHEMU_TEST_SCRIPT = "1500:expect game; 12000:quit"
+          $env:RICHEMU_TEST_SCRIPT = "8000:expect game; 12000:quit"
           $game = Start-Process "$app\RichEMU.exe" "--play-file `"$PWD\roms\Nes.nes`" --windowed" -PassThru
           $null = $game.Handle
           Start-Sleep 2
