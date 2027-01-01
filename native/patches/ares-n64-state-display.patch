@@ -1,15 +1,14 @@
-diff --git a/ares/n64/system/serialization.cpp b/ares/n64/system/serialization.cpp
-index b72e453..328767d 100644
---- a/ares/n64/system/serialization.cpp
-+++ b/ares/n64/system/serialization.cpp
-@@ -33,6 +33,10 @@ auto System::unserialize(serializer& s) -> bool {
- 
-   if(synchronize) power(/* reset = */ false);
-   serialize(s, synchronize);
-+  #if defined(VULKAN)
-+  //RichEMU: the renderer keeps its own copy of the display registers, which a state does not contain.
-+  if(vulkan.enable) for(u32 index : range(14)) if(index != 4) vulkan.writeWord(index, vi.readWord(index << 2, cpu));
-+  #endif
-   return true;
+diff --git a/ares/n64/system/system.cpp b/ares/n64/system/system.cpp
+index 826f10a..3e50213 100644
+--- a/ares/n64/system/system.cpp
++++ b/ares/n64/system/system.cpp
+@@ -83,6 +83,9 @@ auto System::run() -> void {
+   if(_vulkanNeedsLoad) {
+     vulkan.load(node);
+     _vulkanNeedsLoad = false;
++    //RichEMU: the new renderer knows none of the display registers. Games that set them only
++    //once would stay black after loading a state.
++    for(u32 index : range(14)) if(index != 4) vulkan.writeWord(index, vi.readWord(index << 2, cpu));
+   }
+   cpu.main();
  }
- 

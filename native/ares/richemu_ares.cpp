@@ -327,7 +327,6 @@ int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save
     ares::Nintendo64::option("Boot Check", host.option("n64_boot_check", "true").c_str());
     loaded = ares::Nintendo64::load(host.root, {"[Nintendo] Nintendo 64 (", region, ")"});
   }
-  if(host.graphicsFailed) return fail("N64 games need a graphics card with Vulkan support. Updating your graphics driver may help.");
   if(!loaded) return fail("The console could not be started for this game.");
 
   if(!host.connect("Cartridge Slot")) return fail("The game could not be inserted.");
@@ -348,6 +347,11 @@ int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save
     if(node->name() == "Overscan") node->setValue(false);
   }
   host.root->power();
+  if(system == RICH_N64) {
+    // ares starts its N64 renderer on the first frame, so that is when we learn whether it works.
+    host.root->run();
+    if(host.graphicsFailed) return fail("N64 games need a graphics card with Vulkan support. Updating your graphics driver may help.");
+  }
   return 1;
 }
 

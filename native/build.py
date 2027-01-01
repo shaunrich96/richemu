@@ -79,6 +79,7 @@ def build_ares(extra):
     dist = publish(out, "richemu_ares")
     if RID.startswith("osx") and vulkan.exists():
         shutil.copy2(vulkan / "lib/libMoltenVK.dylib", dist)
+        run("clang", "-O1", ROOT / "native/smoke.c", dist / "librichemu_ares.dylib", f"-Wl,-rpath,{dist}", "-o", ROOT / "build/smoke")
     shutil.copytree(source / "mia/Database", dist / "resources/Database", dirs_exist_ok=True)
 
 
