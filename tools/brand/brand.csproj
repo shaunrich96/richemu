@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Draws the app icon from the logo lettering: dotnet run (in this folder, on a Mac or Windows). -->
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/RichEmu.Player/RichEmu.Player.csproj" /></ItemGroup>
+</Project>
