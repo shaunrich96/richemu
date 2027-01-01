@@ -2,7 +2,7 @@
 
 These need your PC, your controller or your account, so they could not be done while building RichEMU.
 
-1. Unzip `RichEMU-win-x64` anywhere and open `RichEMU.exe`. Windows may warn that the publisher is unknown, because the program isn't signed.
+1. Run `RichEMU-Setup` and open RichEMU from the Start menu. Windows may warn that the publisher is unknown, because the program isn't signed.
 2. Plug in the 8BitDo Ultimate 2C Wired. The library should say it is connected, and the D-pad and A should work.
 3. Add your games folder. Names and box art should appear.
 4. Play one game for each console. Check picture, sound and speed.

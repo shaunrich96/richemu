@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    branches: [build-app, main]
+    branches: ["**"]
     paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
 concurrency:
@@ -162,6 +162,50 @@ jobs:
           unset RICHEMU_TEST_SCRIPT
           RICHEMU_APP_SCRIPT="2000:folder $(cygpath -w "$PWD/roms"); 6000:shot shots/library.png; 6500:quit" timeout 90 "$app"
           ls -la shots; test "$(ls shots | wc -l)" -eq 7
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Select-Object -Last 3 }
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          & $iscc /Qp "/DAppVersion=$version" "/DSource=$PWD\dist\RichEMU-win-x64" installer\RichEMU.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem dist\*.exe | ForEach-Object { "{0} {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
+      - name: Install, play, update and uninstall
+        shell: pwsh
+        run: |
+          function Check($ok, $what) { if ($ok) { "ok: $what" } else { throw "FAILED: $what" } }
+          $setup = (Get-Item dist\RichEMU-Setup-*.exe).FullName
+          $app = "$env:LOCALAPPDATA\Programs\RichEMU"
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\RichEMU.lnk"
+          $desktop = Join-Path ([Environment]::GetFolderPath("Desktop")) "RichEMU.lnk"
+          function Install { $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /TASKS=desktopicon /LOG=setup.log" -Wait -PassThru; Check ($p.ExitCode -eq 0) "setup finished" }
+          Install
+          Check (Test-Path "$app\RichEMU.exe") "program is in $app"
+          Check ((Get-ChildItem "$app\engines\*.dll").Count -eq 3) "all three engines are installed"
+          Check (Test-Path $menu) "Start menu entry"
+          Check (Test-Path $desktop) "desktop icon"
+          Remove-Item Env:RICHEMU_HOME -ErrorAction SilentlyContinue
+          $env:RICHEMU_TEST_SCRIPT = "1500:expect game; 3000:quit"
+          $p = Start-Process "$app\RichEMU.exe" "--play-file `"$PWD\roms\Nes.nes`" --windowed" -Wait -PassThru
+          Check ($p.ExitCode -eq 0) "installed program plays a game"
+          Remove-Item Env:RICHEMU_TEST_SCRIPT
+          $save = (Get-ChildItem "$env:APPDATA\RichEMU\saves" -Recurse -Filter battery.sav | Select-Object -First 1).FullName
+          Check ($null -ne $save) "the game saved"
+          Set-Content "$app\engines\old.dll" "left over"
+          Install
+          Check (-not (Test-Path "$app\engines\old.dll")) "an update clears old engine files"
+          Check (Test-Path $save) "an update keeps saves"
+          Start-Process "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path "$app\RichEMU.exe"); $i++) { Start-Sleep 1 }
+          Check (-not (Test-Path "$app\RichEMU.exe")) "uninstall removes the program"
+          Check (-not (Test-Path $menu) -and -not (Test-Path $desktop)) "uninstall removes its shortcuts"
+          Check (Test-Path $save) "uninstall keeps saves"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RichEMU-Setup
+          path: dist/RichEMU-Setup-*.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
