@@ -17,6 +17,7 @@ dist/
 *.sav
 *.state
 !tests/roms/**
+!tests/RichEmu.Tests/Programs/**
 .superpowers/
 .claude/
 TestResults/

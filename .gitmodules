@@ -26,3 +26,6 @@
 	path = third_party/ymir
 	url = https://github.com/StrikerX3/Ymir
 	shallow = true
+[submodule "third_party/flycast"]
+	path = third_party/flycast
+	url = https://github.com/flyinghead/flycast
