@@ -6,7 +6,7 @@ namespace RichEmu.Library;
 
 /// <summary>What a file is, worked out from its contents.</summary>
 /// <param name="Id">Stable across renames and moves.</param>
-/// <param name="Keys">Checksums (or the PSP serial) to look up in the game database.</param>
+/// <param name="Keys">Checksums (or the disc's serial number) to look up in the game database.</param>
 public sealed record RomIdentity(SystemId System, string Id, IReadOnlyList<string> Keys, string? EmbeddedTitle, byte[]? EmbeddedIcon);
 
 public static class RomIdentifier
@@ -19,6 +19,9 @@ public static class RomIdentifier
         [".z64"] = SystemId.N64, [".n64"] = SystemId.N64, [".v64"] = SystemId.N64,
         [".gb"] = SystemId.GameBoy, [".gbc"] = SystemId.GameBoy, [".sgb"] = SystemId.GameBoy, [".gba"] = SystemId.Gba, [".nds"] = SystemId.Ds,
         [".iso"] = SystemId.Psp, [".cso"] = SystemId.Psp, [".pbp"] = SystemId.Psp, [".elf"] = SystemId.Psp,
+        // Disc images say on the inside which console they are for.
+        [".cue"] = SystemId.Ps1, [".chd"] = SystemId.Ps1, [".gdi"] = SystemId.Dreamcast, [".cdi"] = SystemId.Dreamcast,
+        [".gcm"] = SystemId.GameCube, [".rvz"] = SystemId.GameCube, [".gcz"] = SystemId.GameCube, [".wia"] = SystemId.GameCube, [".ciso"] = SystemId.GameCube,
     };
     private const int LargestCartridge = 512 << 20; // the biggest Nintendo DS card
 
@@ -30,14 +33,15 @@ public static class RomIdentifier
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         string extension = Path.GetExtension(path);
+        if (DiscIdentifier.MayBeDisc(path, file) && DiscIdentifier.Identify(path, file) is { } disc) return disc;
         if (!extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
-            return Extensions.TryGetValue(extension, out var known) ? Identify(file, known) : null;
+            return Extensions.TryGetValue(extension, out var known) && known.IsCartridge() | known == SystemId.Psp ? Identify(file, known) : null;
         try
         {
             using var zip = new ZipArchive(file, ZipArchiveMode.Read);
             foreach (var entry in zip.Entries)
             {
-                if (!Extensions.TryGetValue(Path.GetExtension(entry.Name), out var system) || system == SystemId.Psp) continue;
+                if (!Extensions.TryGetValue(Path.GetExtension(entry.Name), out var system) || !system.IsCartridge()) continue;
                 if (entry.Length is 0 or > LargestCartridge) continue;
                 using var content = entry.Open();
                 var memory = new MemoryStream((int)entry.Length);
@@ -52,7 +56,7 @@ public static class RomIdentifier
     /// <summary>The cartridge's raw contents, taken out of a zip if needed. Null for discs, which are too big to hold.</summary>
     public static byte[]? ReadCartridge(string path, SystemId system)
     {
-        if (system == SystemId.Psp) return null;
+        if (!system.IsCartridge()) return null;
         if (!Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase)) return Straighten(File.ReadAllBytes(path), system);
         using var zip = ZipFile.OpenRead(path);
         var entry = zip.Entries.FirstOrDefault(e => Extensions.TryGetValue(Path.GetExtension(e.Name), out var s) && SameKind(s, system) && e.Length <= LargestCartridge);
@@ -91,7 +95,7 @@ public static class RomIdentifier
     private static RomIdentity? Identify(Stream file, SystemId system)
     {
         if (system == SystemId.Psp) return IdentifyPsp(file);
-        if (file.Length is < 1024 or > LargestCartridge) return null;
+        if (file.Length < 1024 || file.Length > (system == SystemId.Genesis ? 16 << 20 : LargestCartridge)) return null;
         var data = new byte[file.Length];
         file.Position = 0;
         file.ReadExactly(data);
@@ -176,7 +180,7 @@ public static class RomIdentifier
         return new RomIdentity(SystemId.Psp, MakeId(SystemId.Psp, [.. start, .. BitConverter.GetBytes(file.Length)]), serial.Length > 0 ? [serial] : [], info?.Title, info?.IconPng);
     }
 
-    private static string MakeId(SystemId system, byte[] content) =>
+    internal static string MakeId(SystemId system, byte[] content) =>
         $"{system.ToString().ToLowerInvariant()}-{Convert.ToHexStringLower(SHA1.HashData(content))[..20]}";
 
     /// <summary>The checksum in a Nintendo DS header.</summary>

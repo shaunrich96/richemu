@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the test games in this folder into tests/RichEmu.Tests/Programs. Only needed after changing one.
 
-On Ubuntu: apt install gcc-arm-none-eabi gcc-mipsel-linux-gnu
+On Ubuntu: apt install gcc-arm-none-eabi gcc-mipsel-linux-gnu gcc-sh4-linux-gnu
 """
 import struct, subprocess, sys, tempfile
 from pathlib import Path
@@ -106,7 +106,24 @@ def ps1():
                    b"PLAYSTATION", b"RICHEMU", boot=bytes(4 * 2048) + license), 2)
 
 
-PROGRAMS = {"Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
+def saturn_bios():
+    """Only its used beginning; the tests fill it up to the size of a real BIOS."""
+    # Ubuntu's compiler only makes little-endian programs, but its assembler can do both.
+    text, program, raw_ = TEMP / "saturn.s", TEMP / "saturn.o", TEMP / "saturn.bin"
+    subprocess.run(["sh4-linux-gnu-gcc", "-Os", "-ffreestanding", "-fno-builtin", "-fno-pic", "-m4-nofpu", "-fno-toplevel-reorder", "-S", HERE / "saturn.c", "-o", text], check=True)
+    text.write_text(text.read_text().replace("\t.little\n", ""))
+    subprocess.run(["sh4-linux-gnu-as", "-big", "-isa=sh2", text, "-o", program], check=True)
+    assert "no relocations" in subprocess.check_output(["sh4-linux-gnu-readelf", "-r", program], text=True)
+    subprocess.run(["sh4-linux-gnu-objcopy", "-O", "binary", "-j", ".text", program, raw_], check=True)
+    return raw_.read_bytes()
+
+
+def saturn():
+    boot = (b"SEGA SEGASATURN " + b"SEGA ENTERPRISES" + b"T-00000G  V1.000" + b"20260101CD-1/1  " + b"JTUE      ".ljust(16) + b"J".ljust(16) + b"RICHEMU TEST".ljust(112)).ljust(0xE0, b"\0")
+    return b"".join(iso([(b"0.BIN;1", bytes(2048))], b"SEGA SEGASATURN", b"RICHEMU", boot=boot))
+
+
+PROGRAMS = {"SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
 for name, build in PROGRAMS.items():
     if sys.argv[1:] and name not in sys.argv[1:]:
         continue

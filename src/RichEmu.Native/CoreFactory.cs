@@ -18,6 +18,10 @@ public static class CoreFactory
             SystemId.Psp => "richemu_ppsspp",
             SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba => "richemu_mgba",
             SystemId.Ds => "richemu_melonds",
+            SystemId.Ps1 => "richemu_pcsx",
+            SystemId.Saturn => "richemu_ymir",
+            SystemId.Dreamcast => "richemu_flycast",
+            SystemId.GameCube => "richemu_dolphin",
             _ => "richemu_ares",
         };
         return new NativeCore(system, LibraryPath(name));

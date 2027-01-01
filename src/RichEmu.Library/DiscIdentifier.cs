@@ -1,0 +1,163 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text;
+using System.Text.RegularExpressions;
+using RichEmu.Core;
+
+namespace RichEmu.Library;
+
+/// <summary>Works out which console a disc is for, and which game it is, from what the disc says about itself.</summary>
+public static partial class DiscIdentifier
+{
+    private static readonly HashSet<string> Types = new([".iso", ".cue", ".chd", ".gdi", ".cdi", ".bin", ".gcm", ".rvz", ".gcz", ".wia", ".ciso", ".pbp"], StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsCartridge(this SystemId system) => system is SystemId.Nes or SystemId.Snes or SystemId.Genesis or SystemId.N64
+        or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds;
+
+    /// <summary>A .bin file is usually a cartridge, or a piece of a disc that its .cue file stands for.</summary>
+    internal static bool MayBeDisc(string path, Stream file)
+    {
+        string type = Path.GetExtension(path);
+        if (!Types.Contains(type)) return false;
+        if (!type.Equals(".bin", StringComparison.OrdinalIgnoreCase)) return true;
+        var start = Head(file, 0, 16);
+        if (!start.AsSpan().StartsWith((ReadOnlySpan<byte>)[0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0])) return false;
+        string folder = Path.GetDirectoryName(path)!;
+        return !new[] { "*.cue", "*.gdi" }.SelectMany(kind => Directory.EnumerateFiles(folder, kind, new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive }))
+            .SelectMany(DiscImage.Parts).Any(part => Path.GetFullPath(part).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static RomIdentity? Identify(string path, Stream file)
+    {
+        string type = Path.GetExtension(path).ToLowerInvariant();
+        try
+        {
+            switch (type)
+            {
+                case ".rvz" or ".wia": return GameCube(Head(file, 0x58, 0x80));
+                case ".ciso": return GameCube(Head(file, 0x8000, 0x80));
+                case ".gcz": return GameCube(GczStart(file));
+                case ".cdi": return Cdi(file);
+                case ".pbp": return Eboot(file);
+            }
+            if (type is ".iso" or ".gcm" && GameCube(Head(file, 0, 0x80)) is { } found) return found;
+            foreach (var track in DiscImage.DataTracks(path))
+                using (track)
+                    if (FromTrack(track) is { } disc) return disc;
+        }
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException) { }
+        return null;
+    }
+
+    private static RomIdentity? FromTrack(DiscImage track)
+    {
+        var start = Head(track, 0, 0x100);
+        if (Sega(start) is { } sega) return sega;
+        // A PlayStation disc names its program, which is called after the serial number: BOOT = cdrom:\SLUS_000.67;1
+        if (DiscImage.ReadFile(track, "SYSTEM.CNF") is { } settings)
+        {
+            var boot = BootLine().Match(Encoding.ASCII.GetString(settings));
+            if (!boot.Success) return null; // PlayStation 2 discs say BOOT2
+            string serial = Plain(boot.Groups[1].Value);
+            return SerialShape().IsMatch(serial) ? Found(SystemId.Ps1, serial, serial, null) : Unnamed(SystemId.Ps1, track, null);
+        }
+        if (DiscImage.ReadFile(track, "PSX.EXE") is not null) return Unnamed(SystemId.Ps1, track, null);
+        // PSP games in a .chd file.
+        var psp = PspFiles.Read(track);
+        string code = Plain(psp?.Serial ?? "");
+        return psp is not null && code.Length == 9 ? new RomIdentity(SystemId.Psp, "psp-" + code.ToLowerInvariant(), [code], psp.Title, psp.IconPng) : null;
+    }
+
+    /// <summary>Saturn and Dreamcast discs begin with a form that Sega had every game fill in.</summary>
+    private static RomIdentity? Sega(ReadOnlySpan<byte> form)
+    {
+        string Text(ReadOnlySpan<byte> part) => Spaces().Replace(Encoding.ASCII.GetString(part).Replace('\0', ' '), " ").Trim();
+        bool saturn = form.StartsWith("SEGA SEGASATURN"u8);
+        if (!saturn && !form.StartsWith("SEGA SEGAKATANA"u8) || form.Length < 0x100) return null;
+        string product = Plain(Text(form.Slice(saturn ? 0x20 : 0x40, 10)));
+        if (product.StartsWith("MK")) product = product[2..];
+        string title = Text(saturn ? form.Slice(0x60, 0x70) : form.Slice(0x80, 0x80));
+        // All the discs of a game share its number, and only the form tells them apart: CD-2/3.
+        var disc = DiscNumber().Match(Text(saturn ? form.Slice(0x38, 8) : form.Slice(0x25, 11)));
+        string extra = disc.Success && disc.Groups[1].Value != "1" ? "-disc" + disc.Groups[1].Value : "";
+        var system = saturn ? SystemId.Saturn : SystemId.Dreamcast;
+        if (product.Length == 0) return new RomIdentity(system, RomIdentifier.MakeId(system, form.ToArray()), [], title, null);
+        return Found(system, product, product + extra, title);
+    }
+
+    private static RomIdentity? GameCube(ReadOnlySpan<byte> start)
+    {
+        if (start.Length < 0x80 || BinaryPrimitives.ReadUInt32BigEndian(start[0x1C..]) != 0xC2339F3D) return null;
+        string code = Encoding.ASCII.GetString(start[..4]);
+        string title = Encoding.Latin1.GetString(start.Slice(0x20, 0x60)).Split('\0')[0].Trim();
+        string extra = start[6] > 0 ? $"-disc{start[6] + 1}" : "";
+        return CodeShape().IsMatch(code) ? Found(SystemId.GameCube, code, Plain(Encoding.ASCII.GetString(start[..6])) + extra, title)
+            : new RomIdentity(SystemId.GameCube, RomIdentifier.MakeId(SystemId.GameCube, start.ToArray()), [], title, null);
+    }
+
+    /// <summary>PlayStation games from Sony's PSP store; PSP games in the same wrapper are not for us.</summary>
+    private static RomIdentity? Eboot(Stream file)
+    {
+        var header = Head(file, 0, 40);
+        if (header.Length < 40 || !header.AsSpan().StartsWith("\0PBP"u8)) return null;
+        var kind = Head(file, BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(0x24)), 8);
+        if (!kind.AsSpan().SequenceEqual("PSISOIMG"u8) && !kind.AsSpan().SequenceEqual("PSTITLEI"u8)) return null;
+        var info = PspFiles.Read(file);
+        string serial = Plain(info?.Serial ?? "");
+        return SerialShape().IsMatch(serial) ? Found(SystemId.Ps1, serial, serial, info!.Title) : Unnamed(SystemId.Ps1, file, info?.Title);
+    }
+
+    /// <summary>DiscJuggler images have no simple layout, so look for the start of the game's form.</summary>
+    private static RomIdentity? Cdi(Stream file)
+    {
+        var mark = "SEGA SEGAKATANA SEGA ENTERPRISES"u8;
+        var buffer = new byte[4 << 20];
+        file.Position = 0;
+        for (int kept = 0; ;)
+        {
+            int read = file.ReadAtLeast(buffer.AsSpan(kept), buffer.Length - kept, false) + kept;
+            int at = buffer.AsSpan(0, read).IndexOf(mark);
+            if (at >= 0 && at + 0x100 <= read) return Sega(buffer.AsSpan(at, 0x100));
+            if (read < buffer.Length) return null;
+            kept = 0x100;
+            buffer.AsSpan(read - kept, kept).CopyTo(buffer);
+        }
+    }
+
+    private static byte[] GczStart(Stream file)
+    {
+        var header = Head(file, 0, 40);
+        if (header.Length < 40 || BinaryPrimitives.ReadUInt32LittleEndian(header) != 0xB10BC001) return [];
+        uint blocks = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(28));
+        ulong first = BinaryPrimitives.ReadUInt64LittleEndian(header.AsSpan(32));
+        long at = 32 + blocks * 12L + (long)(first & long.MaxValue);
+        if (first > long.MaxValue) return Head(file, at, 0x80);
+        file.Position = at;
+        using var inflate = new ZLibStream(file, CompressionMode.Decompress, leaveOpen: true);
+        var start = new byte[0x80];
+        inflate.ReadExactly(start);
+        return start;
+    }
+
+    private static RomIdentity Found(SystemId system, string serial, string id, string? title) =>
+        new(system, $"{system.ToString().ToLowerInvariant()}-{id.ToLowerInvariant()}", [serial], title, null);
+
+    private static RomIdentity Unnamed(SystemId system, Stream disc, string? title) =>
+        new(system, RomIdentifier.MakeId(system, [.. Head(disc, 0, 1 << 20), .. BitConverter.GetBytes(disc.Length)]), [], title, null);
+
+    private static byte[] Head(Stream file, long at, int length)
+    {
+        var data = new byte[length];
+        file.Position = at;
+        int read = file.ReadAtLeast(data, length, false);
+        return read == length ? data : data[..read];
+    }
+
+    private static string Plain(string text) => new([.. text.ToUpperInvariant().Where(char.IsAsciiLetterOrDigit)]);
+
+    [GeneratedRegex(@"BOOT\s*=\s*cdrom:[\\/]*(?:[^\\/\s;]+[\\/])*([^\\/\s;]+)", RegexOptions.IgnoreCase)] private static partial Regex BootLine();
+    [GeneratedRegex(@"^[A-Z]{4}\d{5}$")] private static partial Regex SerialShape();
+    [GeneratedRegex(@"^[A-Z0-9]{4}$")] private static partial Regex CodeShape();
+    [GeneratedRegex(@"(\d)/\d")] private static partial Regex DiscNumber();
+    [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
+}

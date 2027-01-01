@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds a RichEMU engine library from the pinned sources plus our patches.
 
-usage: build.py ares|ppsspp|mgba|melonds|pcsx|achievements [extra cmake options]
+usage: build.py ares|ppsspp|mgba|melonds|pcsx|ymir|achievements [extra cmake options]
 The submodule itself is never modified: a copy in build/ is patched and compiled.
 """
 import json, os, platform, shutil, subprocess, sys
@@ -126,4 +126,4 @@ def build_achievements(extra):
 if __name__ == "__main__":
     {"ares": build_ares, "ppsspp": build_ppsspp, "achievements": build_achievements,
      "mgba": build_plain("mgba", "mgba"), "melonds": build_plain("melonds", "melonDS"),
-     "pcsx": build_plain("pcsx", "pcsx_rearmed")}[sys.argv[1]](sys.argv[2:])
+     "pcsx": build_plain("pcsx", "pcsx_rearmed"), "ymir": build_plain("ymir", "ymir")}[sys.argv[1]](sys.argv[2:])

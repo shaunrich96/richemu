@@ -50,5 +50,7 @@ public sealed class AppPaths(string root)
     public string PspMemoryStick => Path.Combine(Root, "psp");
     /// <summary>Copies of games that an engine needs in a different form.</summary>
     public string Cache => Path.Combine(Root, "cache");
+    /// <summary>System files of the consoles that can't start without them. The person puts them here.</summary>
+    public string Bios => Path.Combine(Root, "bios");
     public string Badges => Path.Combine(Root, "badges");
 }

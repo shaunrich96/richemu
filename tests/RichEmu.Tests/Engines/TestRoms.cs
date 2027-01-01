@@ -21,6 +21,8 @@ public sealed record TestRom(SystemId System, string Extension, byte[] Data, Emu
         SystemId.GameBoyColor => new(system, ".gbc", GameBoy(color: true), EmuButton.A, 0xC010, 1.1, true),
         SystemId.Gba => new(system, ".gba", Program("Gba.gba"), EmuButton.A, 0x10, 1.1, true),
         SystemId.Ds => new(system, ".nds", Program("Ds.nds"), EmuButton.A, 0x10, 0.6, true),
+        SystemId.Ps1 => new(system, ".bin", Program("Ps1.bin"), EmuButton.A, 0x1F0010, 1.1, true),
+        SystemId.Saturn => new(system, ".iso", Program("Saturn.iso"), EmuButton.A, 0x100013, 1.1, true),
         _ => throw new ArgumentOutOfRangeException(nameof(system)),
     };
 

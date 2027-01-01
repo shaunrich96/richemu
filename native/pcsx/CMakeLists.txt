@@ -53,7 +53,7 @@ if(WIN32)
   target_compile_options(engine PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/utf8_files.h)
 endif()
 
-add_library(richemu_pcsx SHARED richemu_pcsx.cpp)
+add_library(richemu_pcsx SHARED richemu_pcsx.cpp chd.cpp)
 target_include_directories(richemu_pcsx PRIVATE ../include ${S})
 target_link_libraries(richemu_pcsx PRIVATE engine)
 if(UNIX)

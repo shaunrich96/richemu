@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [ares, ppsspp, mgba, melonds, achievements]
+        name: [ares, ppsspp, mgba, melonds, pcsx, ymir, achievements]
     env:
       RICHEMU_RELEASE: "1"
       RICHEMU_JOBS: "4"
@@ -30,6 +30,7 @@ jobs:
           folder=${{ matrix.name }}
           [ "$folder" = achievements ] && folder=rcheevos
           [ "$folder" = melonds ] && folder=melonDS
+          [ "$folder" = pcsx ] && folder=pcsx_rearmed
           git submodule update --init --depth 1 third_party/$folder
           if [ "${{ matrix.name }}" = ppsspp ]; then
             cd third_party/ppsspp
@@ -37,6 +38,11 @@ jobs:
               ext/SPIRV-Cross ext/rapidjson ext/miniupnp ext/zstd ext/cpu_features ext/rcheevos ext/libchdr \
               ext/lua ext/freetype ext/nanosvg ext/aemu_postoffice ext/discord-rpc ext/OpenXR-SDK
             git -C ext/armips submodule update --init --recursive --depth 1
+          elif [ "${{ matrix.name }}" = pcsx ]; then
+            git -C third_party/pcsx_rearmed submodule update --init --depth 1 deps/libchdr deps/lightrec deps/lightning deps/mman
+          elif [ "${{ matrix.name }}" = ymir ]; then
+            git -C third_party/ymir submodule update --init --depth 1 vendor/mio vendor/concurrentqueue/concurrentqueue vendor/xxHash/xxHash \
+              vendor/libchdr/libchdr vendor/fmt vendor/stb/stb
           fi
       - id: cache
         uses: actions/cache@v4
@@ -61,8 +67,8 @@ jobs:
             clang=$(cygpath -m "$vs/VC/Tools/Llvm/x64/bin/clang-cl.exe")
             "$clang" --version
             python native/build.py ares -G Ninja "-DCMAKE_C_COMPILER=$clang" "-DCMAKE_CXX_COMPILER=$clang" -DARES_UNITY_CORES=ON
-          elif [[ "${{ matrix.name }}" =~ ^(mgba|melonds)$ ]]; then
-            # melonDS only supports GCC on Windows. Its runtime is linked in, so nothing extra has to be shipped.
+          elif [[ "${{ matrix.name }}" =~ ^(mgba|melonds|pcsx|ymir)$ ]]; then
+            # melonDS and PCSX-ReARMed only support GCC on Windows. Its runtime is linked in, so nothing extra has to be shipped.
             gcc --version | head -1
             python native/build.py ${{ matrix.name }} -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           else
@@ -136,7 +142,7 @@ jobs:
                   runtime = re.match(r"(msvcp|vcruntime|concrt|libc\+\+|libunwind)", need, re.I)
                   if runtime and not local: bad.append(f"{dll.name} needs {need}, which is not included")
                   if not runtime and not local and not (system / need).exists() and not need.lower().startswith("api-ms-"): bad.append(f"{dll.name} needs {need}, which Windows doesn't have")
-          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
+          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
           assert not missing, f"engines are missing: {missing}"
           assert not bad, "\n".join(bad)
       - name: Start the finished program
@@ -148,7 +154,7 @@ jobs:
           app=dist/RichEMU-win-x64/RichEMU.exe
           failed=0
           for try in 1 2 3 4; do
-            for rom in Nes.nes Snes.sfc Genesis.md GameBoyColor.gbc Gba.gba Ds.nds; do
+            for rom in Nes.nes Snes.sfc Genesis.md GameBoyColor.gbc Gba.gba Ds.nds Ps1.bin; do
               name=${rom%.*}
               export RICHEMU_TEST_SCRIPT="1500:expect game; 1600:shot shots/$name-game.png; 2000:down button:Back; 2000:down button:Start; 3200:up button:Back; 3200:up button:Start; 3600:shot shots/$name-pause.png; 3700:expect menu; 3800:down button:South; 4000:up button:South; 4600:expect game; 4700:quit"
               timeout 60 "$app" --play-file roms/$rom --windowed 2> result.txt || { failed=1; echo "FAILED, try $try"; }
@@ -167,7 +173,7 @@ jobs:
           test $failed -eq 0
           unset RICHEMU_TEST_SCRIPT
           RICHEMU_APP_SCRIPT="2000:folder $(cygpath -w "$PWD/roms"); 6000:shot shots/library.png; 6500:quit" timeout 90 "$app"
-          ls -la shots; test "$(ls shots | wc -l)" -eq 13
+          ls -la shots; test "$(ls shots | wc -l)" -eq 15
       - name: Build the installer
         shell: pwsh
         run: |

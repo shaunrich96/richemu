@@ -8,6 +8,7 @@ int main(int argc, char** argv) {
   if(argc < 4) return 2;
   int frames = argc > 4 ? atoi(argv[4]) : 120;
   rich_set_option("resources", argv[3]);
+  if(getenv("RICH_SYSTEM")) rich_set_option("system", getenv("RICH_SYSTEM"));
   if(getenv("RICH_TEST_BOOT")) rich_set_option("n64_boot_check", "false");
   if(getenv("RICH_N64_QUALITY")) rich_set_option("n64_quality", getenv("RICH_N64_QUALITY"));
   if(getenv("RICH_SNES_ACCURATE")) rich_set_option("snes_accurate", getenv("RICH_SNES_ACCURATE"));

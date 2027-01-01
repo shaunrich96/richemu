@@ -219,10 +219,10 @@ int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save
   set_cd_image(rom_path);
   if(LoadPlugins() == -1) return rich::fail("The PlayStation engine could not start.");
   pluginsOpen = true;
-  if(OpenPlugins(0) == -1) return rich::fail("This disc image could not be opened. Make sure that all of its files are in the same folder.");
+  if(OpenPlugins(0) == -1) return rich::fail("This is not a valid game disc for the PlayStation, or a part of it is missing. Make sure that all of its files are in the same folder.");
   for(auto& type : in_type) type = PSE_PAD_TYPE_ANALOGPAD;
   CdromId[0] = CdromLabel[0] = 0;
-  if(CheckCdrom() == -1) return rich::fail("This is not a PlayStation disc, or it is damaged.");
+  if(CheckCdrom() == -1) return rich::fail("This is not a valid game disc for the PlayStation, or it is damaged.");
 
   // An empty file name makes the engine leave the card's contents to us.
   Config.Mcd1[0] = 0;

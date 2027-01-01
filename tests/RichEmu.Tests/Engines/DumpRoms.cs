@@ -8,11 +8,13 @@ public class DumpRoms
     {
         if (Environment.GetEnvironmentVariable("RICHEMU_DUMP_ROMS") is not { } folder) return;
         foreach (var system in new[] { Core.SystemId.Nes, Core.SystemId.Snes, Core.SystemId.Genesis, Core.SystemId.N64,
-            Core.SystemId.GameBoy, Core.SystemId.GameBoyColor, Core.SystemId.Gba, Core.SystemId.Ds })
+            Core.SystemId.GameBoy, Core.SystemId.GameBoyColor, Core.SystemId.Gba, Core.SystemId.Ds, Core.SystemId.Ps1, Core.SystemId.Saturn })
         {
             var rom = TestRom.For(system);
             File.WriteAllBytes(Path.Combine(folder, system + rom.Extension), rom.Data);
         }
+        foreach (string bios in Directory.GetFiles(Engine.SystemFolder))
+            File.Copy(bios, Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "bios")).FullName, Path.GetFileName(bios)), true);
         File.WriteAllBytes(Path.Combine(folder, "Psp.elf"), PspTestProgram.Build());
     }
 }

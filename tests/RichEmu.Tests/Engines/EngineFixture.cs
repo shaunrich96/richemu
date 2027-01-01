@@ -46,12 +46,25 @@ public static class Engine
             Environment.SetEnvironmentVariable("RICHEMU_ENGINES", Path.Combine(root!.FullName, "build", "native", rid));
     }
 
+    /// <summary>Our test programs for consoles that can't start without a BIOS take the place of that BIOS.</summary>
+    public static string SystemFolder { get; } = MakeSystemFolder();
+
+    private static string MakeSystemFolder()
+    {
+        string folder = Directory.CreateTempSubdirectory("richemu-bios-").FullName;
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Directory.Delete(folder, recursive: true);
+        var saturn = new byte[0x80000];
+        TestRom.Program("SaturnBios.bin").CopyTo(saturn, 0);
+        File.WriteAllBytes(Path.Combine(folder, "saturn-test.bin"), saturn);
+        return folder;
+    }
+
     public static IEmulatorCore Open(SystemId system, string rom, TempFolder folder, byte[]? save = null)
     {
         var core = CoreFactory.Create(system);
         // Our N64 test program carries its own unsigned boot code.
         if (system == SystemId.N64) ((NativeCore)core).SetOption("n64_boot_check", "false");
-        try { core.Load(rom, new CorePaths(CoreFactory.ResourceFolder, folder.Path), save); }
+        try { core.Load(rom, new CorePaths(CoreFactory.ResourceFolder, folder.Path, SystemFolder), save); }
         catch { core.Dispose(); throw; }
         return core;
     }

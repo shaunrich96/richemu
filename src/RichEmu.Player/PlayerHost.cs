@@ -74,7 +74,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
         byte[] save = _saves.Read(_game.Id);
         string file = RomIdentifier.ForEngine(_game.Path, _game.System, _game.Id, request.Paths.Cache);
-        core.Load(file, new CorePaths(CoreFactory.ResourceFolder, request.Paths.PspMemoryStick), save);
+        core.Load(file, new CorePaths(CoreFactory.ResourceFolder, request.Paths.PspMemoryStick, request.Paths.Bios), save);
         _core = core;
         _autoSaver = new AutoSaver(_core.GetSave, data => _saves.Write(_game.Id, data), save.Length > 0 ? save : _core.GetSave());
     }
