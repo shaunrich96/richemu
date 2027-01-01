@@ -165,12 +165,27 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: |
+          # Setup draws a picture upside down if its rows are stored top to bottom (a negative height).
+          if ([BitConverter]::ToInt32([IO.File]::ReadAllBytes("$PWD\installer\side.bmp"), 22) -le 0) { throw "installer\side.bmp must store its rows bottom to top" }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Select-Object -Last 3 }
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
           & $iscc /Qp "/DAppVersion=$version" "/DSource=$PWD\dist\RichEMU-win-x64" installer\RichEMU.iss
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem dist\*.exe | ForEach-Object { "{0} {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
+      - name: Photograph the setup wizard
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item dist\RichEMU-Setup-*.exe).FullName "/CURRENTUSER"
+          for ($i = 0; $i -lt 30 -and -not ($wizard = Get-Process RichEMU-Setup-* | Where-Object MainWindowTitle -like "Setup*"); $i++) { Start-Sleep 1 }
+          if (-not $wizard) { throw "the setup wizard did not open" }
+          Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+          $picture.Save("$PWD\shots\setup.png")
+          Get-Process RichEMU-Setup-* | Stop-Process -Force
       - name: Install, play, update and uninstall
         shell: pwsh
         run: |
