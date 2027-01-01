@@ -123,6 +123,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
             _pads.Read();
             _script?.Update(now);
             if (_script?.Quit == true) _quit = true;
+            if (_script?.Expected is { } expected && expected != (_menu.IsOpen ? "menu" : "game"))
+                throw new EmulationException($"Check failed: expected the {expected} on screen. {Timing}");
 
             if (_menu.IsOpen || _controls.Waiting) UpdateMenu(now); else Play(now);
             if (_toasts.RemoveAll(t => now >= t.Until) > 0) _toastVersion++;
@@ -130,7 +132,10 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (_script?.Shot is { } file) SaveScreen(_renderer, file);
         }
         FinishUp();
+        if (_script is not null) Console.Error.WriteLine(Timing);
     }
+
+    private string Timing => $"{_script!.Updates} screen updates in {_clock.Elapsed.TotalSeconds:0.0} s, longest gap {_script.LongestGap.TotalMilliseconds:0} ms, {_playedSeconds:0.0} s played";
 
     /// <summary>Quits, unless trophies would be lost; then the player decides.</summary>
     private void RequestQuit()

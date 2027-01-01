@@ -13,6 +13,11 @@ public sealed class TestScript
     public RawPad Pad { get; } = new();
     public string? Shot { get; private set; }
     public bool Quit { get; private set; }
+    /// <summary>"900:expect menu" or "900:expect game": what should be on screen at that moment.</summary>
+    public string? Expected { get; private set; }
+    private TimeSpan _last;
+    public TimeSpan LongestGap { get; private set; }
+    public int Updates { get; private set; }
 
     public static TestScript? FromEnvironment()
     {
@@ -31,13 +36,17 @@ public sealed class TestScript
     public void Update(TimeSpan now)
     {
         Shot = null;
+        Expected = null;
+        if (Updates++ > 0 && now - _last > LongestGap) LongestGap = now - _last;
+        _last = now;
         // At most one picture per frame, so each step is seen on screen before the next one.
-        while (Shot is null && _steps.TryPeek(out var step) && now.TotalMilliseconds >= step.At)
+        while (Shot is null && Expected is null && _steps.TryPeek(out var step) && now.TotalMilliseconds >= step.At)
         {
             _steps.Dequeue();
             switch (step.Action)
             {
                 case "shot": Shot = step.Value; break;
+                case "expect": Expected = step.Value; break;
                 case "quit": Quit = true; break;
                 case "down" or "up" when PadInput.TryParse(step.Value, out var input):
                     bool down = step.Action == "down";
