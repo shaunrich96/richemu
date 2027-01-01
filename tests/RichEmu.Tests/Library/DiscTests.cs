@@ -117,7 +117,7 @@ public class CompressedDiscTests
         string path = folder.File(system + ".chd", TestRom.Program(system + ".chd"));
         Assert.Equal(system, RomIdentifier.Identify(path)?.System);
         using var core = CoreFactory.Create(system);
-        core.Load(path, new CorePaths(CoreFactory.ResourceFolder, folder.Path, Engine.SystemFolder), null);
+        core.Load(path, new CorePaths(CoreFactory.ResourceFolder, folder.Path), null);
         for (int i = 0; i < 60; i++) core.RunFrame(new Held());
         Assert.NotEqual(0, core.ReadMemory(system == SystemId.Ps1 ? 0x1F0010u : 0x100013u, new byte[1]));
     }

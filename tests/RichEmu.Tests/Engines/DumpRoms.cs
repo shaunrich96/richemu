@@ -13,8 +13,6 @@ public class DumpRoms
             var rom = TestRom.For(system);
             File.WriteAllBytes(Path.Combine(folder, system + rom.Extension), rom.Data);
         }
-        foreach (string bios in Directory.GetFiles(Engine.SystemFolder))
-            File.Copy(bios, Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "bios")).FullName, Path.GetFileName(bios)), true);
         File.WriteAllBytes(Path.Combine(folder, "LightGun.nes"), LightGunRom.Build(20, 12, showHits: true));
         File.WriteAllBytes(Path.Combine(folder, "Psp.elf"), PspTestProgram.Build());
     }

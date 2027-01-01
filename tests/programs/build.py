@@ -6,6 +6,9 @@ On Ubuntu: apt install gcc-arm-none-eabi gcc-mipsel-linux-gnu gcc-sh4-linux-gnu 
 import struct, subprocess, sys, tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "native/ymir/bios"))
+from build import compile as saturn_program
+
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "RichEmu.Tests/Programs"
 TEMP = Path(tempfile.mkdtemp())
@@ -108,19 +111,14 @@ def ps1():
 
 def saturn_bios():
     """Only its used beginning; the tests fill it up to the size of a real BIOS."""
-    # Ubuntu's compiler only makes little-endian programs, but its assembler can do both.
-    text, program, raw_ = TEMP / "saturn.s", TEMP / "saturn.o", TEMP / "saturn.bin"
-    subprocess.run(["sh4-linux-gnu-gcc", "-Os", "-ffreestanding", "-fno-builtin", "-fno-pic", "-m4-nofpu", "-fno-toplevel-reorder", "-S", HERE / "saturn.c", "-o", text], check=True)
-    text.write_text(text.read_text().replace("\t.little\n", ""))
-    subprocess.run(["sh4-linux-gnu-as", "-big", "-isa=sh2", text, "-o", program], check=True)
-    assert "no relocations" in subprocess.check_output(["sh4-linux-gnu-readelf", "-r", program], text=True)
-    subprocess.run(["sh4-linux-gnu-objcopy", "-O", "binary", "-j", ".text", program, raw_], check=True)
-    return raw_.read_bytes()
+    return saturn_program(HERE / "saturn.c", 0, "-DBIOS")
 
 
 def saturn():
     boot = (b"SEGA SEGASATURN " + b"SEGA ENTERPRISES" + b"T-00000G  V1.000" + b"20260101CD-1/1  " + b"JTUE      ".ljust(16) + b"J".ljust(16) + b"RICHEMU TEST".ljust(112)).ljust(0xE0, b"\0")
-    return b"".join(iso([(b"0.BIN;1", bytes(2048))], b"SEGA SEGASATURN", b"RICHEMU", boot=boot))
+    boot += struct.pack(">8I", 0x1000, 0, 0x06002000, 0x06001000, 0x06004000, 0, 0, 0)
+    boot = boot.ljust(0xE00, b"\0") + bytes.fromhex("D001402B00090009") + struct.pack(">I", 0x06004000)  # jumps there
+    return b"".join(iso([(b"0.BIN;1", saturn_program(HERE / "saturn.c", 0x06004000))], b"SEGA SEGASATURN", b"RICHEMU", boot=boot))
 
 
 def dreamcast():

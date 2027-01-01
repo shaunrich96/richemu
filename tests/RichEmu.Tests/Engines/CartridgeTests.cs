@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using RichEmu.Core;
 using RichEmu.Native;
 
@@ -8,7 +9,12 @@ public sealed class CartridgeTests : IDisposable
 {
     private readonly TempFolder _folder = new();
     private string Write(TestRom rom) => _folder.File("test" + rom.Extension, rom.Data);
-    private IEmulatorCore Open(TestRom rom, byte[]? save = null) => Engine.Open(rom.System, Write(rom), _folder, save);
+    private IEmulatorCore Open(TestRom rom, byte[]? save = null)
+    {
+        var core = Engine.Open(rom.System, Write(rom), _folder, save);
+        if (save is null && rom.Loading > 0) core.Run(rom.Loading);
+        return core;
+    }
     public void Dispose() => _folder.Dispose();
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
@@ -166,6 +172,34 @@ public sealed class CartridgeTests : IDisposable
         var rom = TestRom.For(system);
         string path = Write(rom);
         Assert.Contains("save file", Assert.Throws<EmulationException>(() => Engine.Open(system, path, _folder, [1, 2, 3, 4, 5, 6])).Message);
+    }
+
+    [Fact]
+    public void Our_Saturn_BIOS_answers_the_calls_that_games_make()
+    {
+        using var core = Engine.Open(SystemId.Saturn, Write(TestRom.For(SystemId.Saturn)), _folder);
+        core.Run(60);
+        // The program checks them itself, and leaves 1000, or the number of the first check that failed.
+        var result = new byte[4];
+        core.ReadMemory(0x150020, result);
+        Assert.Equal(1000, BinaryPrimitives.ReadInt32BigEndian(result));
+    }
+
+    [Fact]
+    public void A_Saturn_BIOS_that_the_person_supplies_is_used_instead_of_ours()
+    {
+        var bios = new byte[0x80000];
+        TestRom.Program("SaturnBios.bin").CopyTo(bios, 0);
+        string folder = Directory.CreateDirectory(Path.Combine(_folder.Path, "bios")).FullName;
+        File.WriteAllBytes(Path.Combine(folder, "saturn-test.bin"), bios);
+        using var core = Engine.Open(SystemId.Saturn, Write(TestRom.For(SystemId.Saturn)), _folder, bios: folder);
+        core.Run(20);
+        // This one counts in a place of its own, and doesn't start the disc.
+        var counter = new byte[1];
+        core.ReadMemory(0x100013, counter);
+        Assert.InRange(counter[0], 10, 20);
+        core.ReadMemory(0x150013, counter);
+        Assert.Equal(0, counter[0]);
     }
 
     [Fact]

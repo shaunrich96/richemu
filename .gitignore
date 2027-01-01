@@ -21,3 +21,4 @@ dist/
 .superpowers/
 .claude/
 TestResults/
+__pycache__/

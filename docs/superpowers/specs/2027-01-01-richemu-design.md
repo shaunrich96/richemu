@@ -30,13 +30,13 @@ One Windows app that holds a person's NES, SNES, N64, PSP and Genesis games and 
 | Game Boy, Game Boy Color, GBA | mGBA 0.10.5 (MPL 2.0) | .gb .gbc .gba |
 | Nintendo DS | melonDS 1.1 (GPL 3.0 or later) | .nds |
 | PlayStation | PCSX-ReARMed (GPL 2.0 or later) | .cue .chd .iso .pbp |
-| Saturn | Ymir 0.4.3 (GPL 3.0), needs the console's BIOS | .cue .chd .iso |
+| Saturn | Ymir 0.4.3 (GPL 3.0), with a BIOS of our own (`native/ymir/bios`) | .cue .chd .iso |
 | Dreamcast | Flycast 2.7 (GPL 2.0 or later), needs Vulkan | .gdi .cdi .chd .cue |
 | GameCube | Dolphin 2612 (GPL 2.0 or later), Vulkan or Direct3D 11 | .iso .gcm .rvz .gcz .ciso |
 
 The last seven systems were added after the first version. All engines are pinned git submodules. Each is wrapped in a small native library of ours with the same plain C interface, `richemu_core.h`, so the C# side has one engine host. Changes to upstream code are kept as small patch files in `native/patches`.
 
-N64 uses ares's Vulkan renderer and needs current graphics drivers. ares calls its N64 support experimental in places, so some games will have problems. Only the Saturn needs a BIOS file, which the person supplies. Engines added later draw without a window of their own and copy each picture to memory, like the first two.
+N64 uses ares's Vulkan renderer and needs current graphics drivers. ares calls its N64 support experimental in places, so some games will have problems. No console needs a BIOS file: where the engine has no replacement for it, RichEMU brings one (the Saturn). People can still supply the real one. Engines added later draw without a window of their own and copy each picture to memory, like the first two.
 
 Because PPSSPP is GPL, anyone who is given the app must also be able to get its source.
 

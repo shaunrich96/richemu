@@ -11,6 +11,9 @@ namespace RichEmu.Tests.Engines;
 public sealed record TestRom(SystemId System, string Extension, byte[] Data, EmuButton RedButton,
     uint CounterAddress, double MinAspect, bool Audible)
 {
+    /// <summary>How many frames pass before the program runs: a disc takes a while to load.</summary>
+    public int Loading => System == SystemId.Saturn ? 40 : 0;
+
     public static TestRom For(SystemId system) => system switch
     {
         SystemId.Nes => new(system, ".nes", NesTestRom.Build(), EmuButton.A, 0x10, 1.1, true),
@@ -22,7 +25,7 @@ public sealed record TestRom(SystemId System, string Extension, byte[] Data, Emu
         SystemId.Gba => new(system, ".gba", Program("Gba.gba"), EmuButton.A, 0x10, 1.1, true),
         SystemId.Ds => new(system, ".nds", Program("Ds.nds"), EmuButton.A, 0x10, 0.6, true),
         SystemId.Ps1 => new(system, ".bin", Program("Ps1.bin"), EmuButton.A, 0x1F0010, 1.1, true),
-        SystemId.Saturn => new(system, ".iso", Program("Saturn.iso"), EmuButton.A, 0x100013, 1.1, true),
+        SystemId.Saturn => new(system, ".iso", Program("Saturn.iso"), EmuButton.A, 0x150013, 1.1, true),
         SystemId.Dreamcast => new(system, ".chd", Program("Dreamcast.chd"), EmuButton.A, 0x200010, 1.1, true),
         SystemId.GameCube => new(system, ".iso", Program("GameCube.iso"), EmuButton.A, 0x200013, 1.1, true),
         _ => throw new ArgumentOutOfRangeException(nameof(system)),

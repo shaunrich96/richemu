@@ -1,4 +1,4 @@
-// Sega Saturn, through Ymir. Needs the console's own BIOS, which the person supplies.
+// Sega Saturn, through Ymir. Starts games with a small BIOS of our own (see bios), or with the console's if the person supplies it.
 #include <richemu_host.hpp>
 
 #include <ymir/db/game_db.hpp>
@@ -52,7 +52,9 @@ void onPad(peripheral::PeripheralReport& report, void* context) {
   report.report.controlPad.buttons = (Button)released;
 }
 
-struct Bios { std::vector<uint8_t> data; db::SystemRegion region; int version; };
+constexpr uint8_t OwnBios[] = {
+#include "bios.inc"
+};
 
 // Known BIOS files are recognized by their contents; any other one only by a name that says what it is.
 bool findBios(db::SystemRegion wanted, std::vector<uint8_t>& best) {
@@ -139,7 +141,8 @@ int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save
 
   std::vector<uint8_t> bios;
   if(!findBios(japanese ? db::SystemRegion::JP : db::SystemRegion::US_EU, bios))
-    return rich::fail("Saturn games need the console's BIOS. Put your Saturn BIOS file (512 KB) in the BIOS folder and try again.");
+    bios.assign(OwnBios, OwnBios + sizeof(OwnBios));
+  bios.resize(sys::kIPLSize);
 
   saturn = std::make_unique<Saturn>();
   saturn->LoadIPL(std::span<uint8, sys::kIPLSize>(bios.data(), sys::kIPLSize));

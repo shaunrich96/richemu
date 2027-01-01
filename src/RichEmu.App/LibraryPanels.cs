@@ -95,7 +95,7 @@ public sealed partial class LibraryWindow
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             Head("Console BIOS files"),
-            Note("Sega Saturn games only start with a BIOS file from the console, which you supply like your games. Put it in the BIOS folder under any name. Every other console works without one. PlayStation games use a real BIOS if one is there, and so do Dreamcast games if it is named dc_boot.bin."),
+            Note("No console needs these: RichEMU has replacements built in. If a Sega Saturn, PlayStation or Dreamcast game doesn't work well, a BIOS file from the real console may help. Put it in the BIOS folder. A Saturn one needs the word saturn in its name, and a Dreamcast one must be named dc_boot.bin."),
             Flat("plain", "Open the BIOS folder", OpenBiosFolder),
             .. DiscordPresence.Available ? [Head("Discord"), Choice("Show the game I'm playing on my Discord profile", [("Yes", true), ("No", false)], settings.ShowOnDiscord, v => Keep(s => s with { ShowOnDiscord = v })),
                 Note("The Discord app has to be open on this computer. A change counts from the next game you start.")] : Array.Empty<Control>(),
