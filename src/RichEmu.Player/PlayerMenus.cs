@@ -51,7 +51,7 @@ public sealed unsafe partial class PlayerHost
         }
     }
 
-    private MenuPage MainPage() => new("Paused",
+    private MenuPage MainPage() => _coop is { IsHost: false } ? VisitorPage() : new("Paused",
     [
         new("Resume") { Select = Resume },
         new("Save state") { Select = () => _menu.Open(() => SlotsPage(saving: true)) },
@@ -59,7 +59,7 @@ public sealed unsafe partial class PlayerHost
         new("Controls") { Select = () => _menu.Open(_controls.Page) },
         new("Trophies") { Select = () => _menu.Open(TrophiesPage) },
         new("Display and sound") { Select = () => _menu.Open(DisplayPage) },
-        new("Restart game") { Select = () => _menu.Open(() => Menus.Confirm(_menu, "Restart the game?", "Anything since your last save is lost.", "Restart", () => { _core.Reset(); _achievements?.Reset(); Resume(); })) },
+        new("Restart game") { Select = () => _menu.Open(() => Menus.Confirm(_menu, "Restart the game?", "Anything since your last save is lost.", "Restart", () => { _core.Reset(); _coop?.Jumped(); _achievements?.Reset(); Resume(); })) },
         new("Quit") { Select = () => { RequestQuit(); } },
     ]);
 
@@ -82,7 +82,7 @@ public sealed unsafe partial class PlayerHost
     private void SaveState(int slot)
     {
         byte[] game;
-        try { game = _core.SaveState(); }
+        try { game = _core.SaveState(); _coop?.Jumped(); }
         catch (EmulationException e) { Show("The state could not be saved", e.Message, null); return; }
         byte[] progress = _achievements?.SaveProgress() ?? [];
         var file = new byte[8 + game.Length + progress.Length];
@@ -108,6 +108,7 @@ public sealed unsafe partial class PlayerHost
             int length = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(4));
             if (length < 0 || length > file.Length - 8) throw new EmulationException("This save state is damaged.");
             _core.LoadState(file.AsSpan(8, length));
+            _coop?.Jumped();
             _achievements?.LoadProgress(file.AsSpan(8 + length));
             Show($"Loaded slot {slot + 1}", "", null);
             Resume();

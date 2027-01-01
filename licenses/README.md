@@ -18,6 +18,7 @@ offer them its complete source code.
 | rcheevos 12.5.0 (RetroAchievements) | MIT, `rcheevos.txt` |
 | Game names and details from libretro-database | CC BY-SA 4.0, `game-data.md` |
 | Avalonia, SkiaSharp, SDL3-CS, .NET, Microsoft.Data.Sqlite | MIT |
+| LiteNetLib (playing together) | MIT, `LiteNetLib.txt` |
 | SDL 3 | zlib |
 | Roboto Condensed | Apache 2.0 |
 | RichEMU logo lettering | "Delta Corps Priest 1" FIGfont by CoSMiC cHiLD |

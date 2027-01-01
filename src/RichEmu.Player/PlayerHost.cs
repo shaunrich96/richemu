@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using RichEmu.Achievements;
+using RichEmu.Coop;
 using RichEmu.Core;
 using RichEmu.Core.Discord;
 using RichEmu.Core.Input;
@@ -11,7 +12,7 @@ using static SDL.SDL3;
 
 namespace RichEmu.Player;
 
-public sealed record PlayRequest(Game Game, AppPaths Paths, string Version, bool Windowed = false, string? AchievementsHost = null);
+public sealed record PlayRequest(Game Game, AppPaths Paths, string Version, bool Windowed = false, string? AchievementsHost = null, CoopStart? Coop = null);
 
 /// <summary>Runs one game in its own fullscreen window until the player quits.</summary>
 public sealed unsafe partial class PlayerHost : IDisposable
@@ -42,6 +43,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private string? _achievementsProblem;
     private AppSettings _settings;
     private DiscordPresence? _discord;
+    private readonly CoopSession? _coop;
 
     private SDL_Window* _window;
     private SDL_Renderer* _renderer;
@@ -61,6 +63,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
     {
         (_request, _game) = (request, request.Game);
         _settings = AppSettings.Load(request.Paths.Settings);
+        // Consoles that are set up differently would not stay in step.
+        var options = request.Coop?.Options ?? new CoopOptions(_settings.N64Scale, _settings.SnesAccurate, _settings.GenesisSixButtons);
         _saves = new SaveStore(request.Paths.Saves);
         _mappings = new MappingStore(request.Paths.Controls);
         _mappings.Changed += () => _profiles.Clear();
@@ -70,27 +74,32 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _controls = new ControlsMenu(_mappings, _pads, _menu, _navigator, _script, (title, text) => Show(title, text, null)) { System = _game.System, GameId = _game.Id };
 
         var core = (NativeCore)CoreFactory.Create(_game.System);
-        core.SetOption("n64_quality", _settings.N64Scale switch { 1 => "SD", 2 => "HD", _ => "UHD" });
+        core.SetOption("n64_quality", options.N64Scale switch { 1 => "SD", 2 => "HD", _ => "UHD" });
         core.SetOption("psp_scale", _settings.PspScale.ToString());
         core.SetOption("dreamcast_scale", _settings.DreamcastScale.ToString());
         core.SetOption("gamecube_scale", _settings.GameCubeScale.ToString());
         core.SetOption("gamecube_dual_core", "1"); // one game at a time, so it may use more of the processor
-        core.SetOption("snes_accurate", _settings.SnesAccurate ? "true" : "false");
-        core.SetOption("genesis_pad", _settings.GenesisSixButtons ? "6" : "3");
+        core.SetOption("snes_accurate", options.SnesAccurate ? "true" : "false");
+        core.SetOption("genesis_pad", options.GenesisSixButtons ? "6" : "3");
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
-        byte[] save = _saves.Read(_game.Id);
+        bool visiting = request.Coop is { IsHost: false }; // in someone else's game, whose progress is theirs
+        byte[] save = visiting ? [] : _saves.Read(_game.Id);
         string file = RomIdentifier.ForEngine(_game.Path, _game.System, _game.Id, request.Paths.Cache);
         core.Load(file, new CorePaths(CoreFactory.ResourceFolder, _game.System == SystemId.Psp ? request.Paths.PspMemoryStick : request.Paths.EngineFiles, request.Paths.Bios), save);
         _core = core;
-        _autoSaver = new AutoSaver(_core.GetSave, data => _saves.Write(_game.Id, data), save.Length > 0 ? save : _core.GetSave());
+        _autoSaver = new AutoSaver(visiting ? () => [] : _core.GetSave, data => _saves.Write(_game.Id, data), visiting ? [] : save.Length > 0 ? save : _core.GetSave());
+        if (request.Coop is null) return;
+        try { _coop = new CoopSession(request.Coop, new CoopLink(request.Coop), _core); }
+        catch { _core.Dispose(); throw; }
+        _coop.Notice += (title, text) => Show(title, text, null);
     }
 
     /// <summary>Returns null when the player quits normally, or a message explaining why the game could not run.</summary>
     public static string? Run(PlayRequest request)
     {
         if (!File.Exists(request.Game.Path)) return $"\"{request.Game.Title}\" is no longer at {request.Game.Path}.";
-        // Two copies of one game would overwrite each other's saves.
-        using var only = new Mutex(false, "RichEMU-" + request.Game.Id);
+        // Two copies of one game would overwrite each other's saves. Someone visiting another player's game saves nothing.
+        using var only = new Mutex(false, "RichEMU-" + request.Game.Id + (request.Coop is { IsHost: false } ? "-" + Environment.ProcessId : ""));
         try { if (!only.WaitOne(0)) return $"{request.Game.Title} is already running."; }
         catch (AbandonedMutexException) { } // the last run ended badly; the game is ours now
         var context = SynchronizationContext.Current;
@@ -114,7 +123,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _clock.Restart(); // loading can take a few seconds the first time graphics are prepared
         SynchronizationContext.SetSynchronizationContext(_context);
         OpenWindow();
-        StartAchievements();
+        if (_coop is { IsHost: false }) _achievementsProblem = "Trophies are only earned in games you host yourself.";
+        else StartAchievements();
         if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System));
         while (!_quit)
         {
@@ -135,6 +145,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (_script?.Expected is { } expected && expected != (_menu.IsOpen ? "menu" : "game"))
                 throw new EmulationException($"Check failed: expected the {expected} on screen. {Timing}");
 
+            UpdateCoop(now);
             if (_menu.IsOpen || _controls.Waiting) UpdateMenu(now); else Play(now);
             if (_toasts.RemoveAll(t => now >= t.Until) > 0) _toastVersion++;
             long drawing = Stopwatch.GetTimestamp();
@@ -143,7 +154,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (_script?.Shot is { } file) SaveScreen(_renderer, file);
         }
         FinishUp();
-        if (_script is not null) Console.Error.WriteLine(Timing);
+        if (_script is not null) TestScript.Report(Timing + CoopReport);
     }
 
     private void HandleTouch(in SDL_Event e)
@@ -243,19 +254,20 @@ public sealed unsafe partial class PlayerHost : IDisposable
         for (int ran = 0; _nextFrame <= time && ran < 4; ran++)
         {
             long start = Stopwatch.GetTimestamp();
-            _core.RunFrame(_input);
+            if (_coop is null) _core.RunFrame(_input);
+            else if (!RunTogether()) { _nextFrame = time; break; }
             _touch.FrameDone();
             _spent.Game += Stopwatch.GetElapsedTime(start);
             start = Stopwatch.GetTimestamp();
             _achievements?.DoFrame();
             PlaySound();
             _spent.Sound += Stopwatch.GetElapsedTime(start);
-            _nextFrame += length;
+            _nextFrame += length * (_coop?.Pace ?? 1);
             _playedSeconds += length;
         }
         foreach (var pad in _pads.Pads)
         {
-            var (strong, weak) = _core.Rumble(pad.Player);
+            var (strong, weak) = _coop is null ? _core.Rumble(pad.Player) : pad.Player == 0 ? _core.Rumble(_coop.Player) : default;
             if (strong > 0 || weak > 0 || _rumbling) _pads.Rumble(pad.Player, strong, weak, Profile(pad.Guid, pad.Player).Settings.RumbleStrength);
             _rumbling = strong > 0 || weak > 0;
         }
@@ -320,13 +332,13 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     private void DrawOverlay(int width, int height)
     {
-        string? prompt = _controls.Waiting ? _controls.Prompt : null;
+        string? prompt = _controls.Waiting ? _controls.Prompt : _menu.IsOpen ? null : _coop?.WaitingFor;
         if (!_menu.IsOpen && prompt is null && _toasts.Count == 0) { _drawn = (-1, 0, 0, null); return; }
         List<PadInput> pressed = _menu.Page?.ShowInputs == true ? [.. AllPads().SelectMany(p => p.Pressed()).Distinct()] : [];
         var state = (_menu.Version, _toastVersion, pressed.Aggregate(0, HashCode.Combine), prompt);
         if (state != _drawn || _overlaySize.Width == 0)
         {
-            _overlay.Draw(width, height, _game.Title, _menu.Page, prompt, "Wait five seconds to cancel", _toasts, pressed);
+            _overlay.Draw(width, height, _game.Title, _menu.Page, prompt, _controls.Waiting ? "Wait five seconds to cancel" : "The game goes on by itself when they are back", _toasts, pressed);
             if (_overlaySize != (_overlay.Width, _overlay.Height))
             {
                 if (_overlayTexture != null) SDL_DestroyTexture(_overlayTexture);
@@ -355,6 +367,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     public void Dispose()
     {
+        _coop?.Dispose();
         _discord?.Dispose();
         _achievements?.Dispose();
         _core.Dispose();

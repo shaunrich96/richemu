@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\RichEmu.Library\RichEmu.Library.csproj" />
     <ProjectReference Include="..\..\src\RichEmu.Achievements\RichEmu.Achievements.csproj" />
     <ProjectReference Include="..\..\src\RichEmu.Player\RichEmu.Player.csproj" />
+    <ProjectReference Include="..\..\src\RichEmu.Coop\RichEmu.Coop.csproj" />
     <ProjectReference Include="..\..\src\RichEmu.App\RichEmu.App.csproj" />
   </ItemGroup>
 
