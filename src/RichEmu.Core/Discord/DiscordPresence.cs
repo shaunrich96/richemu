@@ -10,8 +10,8 @@ namespace RichEmu.Core.Discord;
 /// </summary>
 public sealed class DiscordPresence : IDisposable
 {
-    /// <summary>RichEMU's Application ID from discord.com/developers/applications. It is public, not a password. While it is empty, nothing is shown.</summary>
-    private const string RegisteredId = "";
+    /// <summary>RichEMU's Application ID from discord.com/developers/applications. It is public, not a password.</summary>
+    private const string RegisteredId = "1588636233192570902";
 
     public static string ApplicationId => Environment.GetEnvironmentVariable("RICHEMU_DISCORD_APP") is { Length: > 0 } test ? test : RegisteredId;
     public static bool Available => ApplicationId.Length > 0;
