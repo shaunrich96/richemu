@@ -1,0 +1,45 @@
+using RichEmu.Core.Storage;
+using RichEmu.Library;
+using RichEmu.Player;
+
+namespace RichEmu.App;
+
+public static class Program
+{
+    public static string Version { get; } = typeof(Program).Assembly.GetName().Version!.ToString(3);
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        var options = StartOptions.Parse(args);
+        if (options.Error is not null) { PlayerHost.ShowError("RichEMU", options.Error); return 2; }
+        if (options.PlayFile is not null) return Play(FromFile(options.PlayFile), options, null);
+        if (options.PlayId is not null) return PlayFromLibrary(options);
+        return 0;
+    }
+
+    private static int PlayFromLibrary(StartOptions options)
+    {
+        Game? game;
+        using (var db = new LibraryDb(AppPaths.Default.Library)) game = db.Find(options.PlayId!);
+        return Play(game, options, "This game is no longer in your RichEMU library.");
+    }
+
+    private static Game? FromFile(string path)
+    {
+        if (!File.Exists(path) || RomIdentifier.Identify(path) is not { } rom) return null;
+        var facts = GameDatabase.Find(rom.System, rom.Keys);
+        string title = facts is null ? rom.EmbeddedTitle ?? GameDatabase.DisplayTitle(Path.GetFileNameWithoutExtension(path)) : GameDatabase.DisplayTitle(facts.Name);
+        return new Game { Id = rom.Id, System = rom.System, Path = Path.GetFullPath(path), Title = title };
+    }
+
+    private static int Play(Game? game, StartOptions options, string? notFound)
+    {
+        string? problem = game is null ? notFound ?? "This file is not a game RichEMU can play."
+            : PlayerHost.Run(new PlayRequest(game, AppPaths.Default, Version, options.Windowed));
+        if (problem is null) return 0;
+        Console.Error.WriteLine(problem);
+        if (Environment.GetEnvironmentVariable("RICHEMU_TEST_SCRIPT") is null) PlayerHost.ShowError("RichEMU", problem);
+        return 1;
+    }
+}

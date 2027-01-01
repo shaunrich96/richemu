@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>RichEMU</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/**" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../RichEmu.Core/RichEmu.Core.csproj" />
+    <ProjectReference Include="../RichEmu.Native/RichEmu.Native.csproj" />
+    <ProjectReference Include="../RichEmu.Library/RichEmu.Library.csproj" />
+    <ProjectReference Include="../RichEmu.Achievements/RichEmu.Achievements.csproj" />
+    <ProjectReference Include="../RichEmu.Player/RichEmu.Player.csproj" />
+  </ItemGroup>
+
+</Project>

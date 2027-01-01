@@ -25,6 +25,7 @@ public sealed partial class PlayerHost
         _achievementsProblem = await service.LoadGameAsync(_core, _game.Path, content);
         if (_achievementsProblem is not null) return;
         var trophies = service.Trophies();
+        KeepTrophies();
         Show($"Signed in as {service.Account?.Name}", trophies.Count == 0 ? "This game has no trophies yet."
             : $"{trophies.Count(t => t.Unlocked)} of {trophies.Count} trophies earned", null);
     }
@@ -33,7 +34,7 @@ public sealed partial class PlayerHost
     {
         switch (notice.Kind)
         {
-            case NoticeKind.Unlocked: Show(notice.Title, $"{notice.Text}  ({notice.Points} points)", Badge(notice.PictureUrl)); break;
+            case NoticeKind.Unlocked: KeepTrophies(); Show(notice.Title, $"{notice.Text}  ({notice.Points} points)", Badge(notice.PictureUrl)); break;
             case NoticeKind.Progress: Show(notice.Title, notice.Text, Badge(notice.PictureUrl)); break;
             case NoticeKind.Completed: Show("All trophies earned!", _game.Title, null); break;
             case NoticeKind.LeaderboardStarted: Show(notice.Title, "Leaderboard attempt started", null); break;
@@ -44,6 +45,12 @@ public sealed partial class PlayerHost
             case NoticeKind.BackOnline: Show("RetroAchievements is back", "Your trophies were sent.", null); break;
             case NoticeKind.Error: Show("RetroAchievements", notice.Text, null); break;
         }
+    }
+
+    /// <summary>Leaves a copy for the library, which shows trophies without starting the game.</summary>
+    private void KeepTrophies()
+    {
+        if (_achievements is { GameLoaded: true } service) TrophyFile.Save(_request.Paths, _game.Id, service.Trophies());
     }
 
     private void Show(string title, string text, string? picture)

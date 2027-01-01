@@ -31,6 +31,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private readonly Menu _menu = new();
     private readonly MenuNavigator _navigator = new();
     private readonly Overlay _overlay = new();
+    private readonly ControlsMenu _controls;
     private readonly TestScript? _script = TestScript.FromEnvironment();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<Toast> _toasts = [];
@@ -60,6 +61,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _padInput = new InputMapper(player => Profile(PadGuid(player), player));
         _keyInput = new InputMapper(player => Profile(MappingStore.Keyboard, player));
         _input = new CombinedInput(_padInput, _keyInput);
+        _controls = new ControlsMenu(_mappings, _pads, _menu, _navigator, _script, (title, text) => Show(title, text, null)) { System = _game.System, GameId = _game.Id };
 
         var core = (NativeCore)CoreFactory.Create(_game.System);
         core.SetOption("n64_quality", _settings.N64Scale switch { 1 => "SD", 2 => "HD", _ => "UHD" });
@@ -109,7 +111,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
             _script?.Update(now);
             if (_script?.Quit == true) _quit = true;
 
-            if (_menu.IsOpen || _remap is not null) UpdateMenu(now); else Play(now);
+            if (_menu.IsOpen || _controls.Waiting) UpdateMenu(now); else Play(now);
             if (_toasts.RemoveAll(t => now >= t.Until) > 0) _toastVersion++;
             Present();
             if (_script?.Shot is { } file) SaveScreen(file);
@@ -231,7 +233,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     private void DrawOverlay(int width, int height)
     {
-        string? prompt = _remap is not null ? $"Press a button for {ControlNames.Of(_remapControl)}" : null;
+        string? prompt = _controls.Waiting ? $"Press a button for {ControlNames.Of(_controls.Control)}" : null;
         if (!_menu.IsOpen && prompt is null && _toasts.Count == 0) { _drawn = (-1, 0, 0, null); return; }
         List<PadInput> pressed = _menu.Page?.ShowInputs == true ? [.. AllPads().SelectMany(p => p.Pressed()).Distinct()] : [];
         var state = (_menu.Version, _toastVersion, pressed.Aggregate(0, HashCode.Combine), prompt);
