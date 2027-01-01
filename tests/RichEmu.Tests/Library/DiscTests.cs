@@ -45,6 +45,22 @@ public sealed class DiscTests : IDisposable
         return data;
     }
 
+    /// <summary>An Xbox disc's game part: its folder, and in it a program that carries the game's number and name.</summary>
+    private static byte[] Xbox()
+    {
+        var data = new byte[0x13000];
+        void U32(int at, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(at), value);
+        "MICROSOFT*XBOX*MEDIA"u8.CopyTo(data.AsSpan(0x10000));
+        U32(0x10014, 0x22); U32(0x10018, 2048);
+        void Entry(int at, uint sector, string name) { U32(0x11000 + at + 4, sector); data[0x11000 + at + 13] = (byte)name.Length; Encoding.ASCII.GetBytes(name).CopyTo(data, 0x11000 + at + 14); }
+        Entry(0, 0x30, "media"); Entry(20, 0x24, "default.xbe");
+        "XBEH"u8.CopyTo(data.AsSpan(0x12000));
+        U32(0x12104, 0x10000); U32(0x12118, 0x10180);
+        U32(0x12188, 0x4D530004);
+        Encoding.Unicode.GetBytes("Halo").CopyTo(data, 0x1218C);
+        return data;
+    }
+
     private void Check(string path, SystemId system, string id, params string[] keys)
     {
         var game = RomIdentifier.Identify(path);
@@ -94,9 +110,19 @@ public sealed class DiscTests : IDisposable
         Check(_folder.File("d.ciso", [.. new byte[0x8000], .. GameCube()]), SystemId.GameCube, "gamecube-gm4e01", "GM4E");
     }
 
+    [Fact]
+    public void Xbox_discs_in_every_form()
+    {
+        Check(_folder.File("a.iso", Xbox()), SystemId.Xbox, "xbox-4d530004", "MS004");
+        Check(_folder.File("b.xiso", Xbox()), SystemId.Xbox, "xbox-4d530004", "MS004");
+        string whole = Path.Combine(_folder.Path, "c.iso");
+        using (var file = File.Create(whole)) { file.Position = 0x18300000; file.Write(Xbox()); }
+        Check(whole, SystemId.Xbox, "xbox-4d530004", "MS004");
+    }
+
     [Theory]
     [InlineData(".iso"), InlineData(".cue"), InlineData(".chd"), InlineData(".gdi"), InlineData(".cdi"), InlineData(".bin"), InlineData(".gcm"),
-     InlineData(".rvz"), InlineData(".gcz"), InlineData(".wia"), InlineData(".ciso"), InlineData(".pbp")]
+     InlineData(".rvz"), InlineData(".gcz"), InlineData(".wia"), InlineData(".ciso"), InlineData(".pbp"), InlineData(".xiso")]
     public void Files_that_are_not_games_are_passed_over(string type)
     {
         Assert.Null(RomIdentifier.Identify(_folder.File("empty" + type, [])));

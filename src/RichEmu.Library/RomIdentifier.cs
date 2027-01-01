@@ -22,6 +22,7 @@ public static class RomIdentifier
         // Disc images say on the inside which console they are for.
         [".cue"] = SystemId.Ps1, [".chd"] = SystemId.Ps1, [".gdi"] = SystemId.Dreamcast, [".cdi"] = SystemId.Dreamcast,
         [".gcm"] = SystemId.GameCube, [".rvz"] = SystemId.GameCube, [".gcz"] = SystemId.GameCube, [".wia"] = SystemId.GameCube, [".ciso"] = SystemId.GameCube,
+        [".xiso"] = SystemId.Xbox,
     };
     private const int LargestCartridge = 512 << 20; // the biggest Nintendo DS card
 

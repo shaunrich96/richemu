@@ -78,6 +78,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
         core.SetOption("psp_scale", _settings.PspScale.ToString());
         core.SetOption("dreamcast_scale", _settings.DreamcastScale.ToString());
         core.SetOption("gamecube_scale", _settings.GameCubeScale.ToString());
+        core.SetOption("xbox_scale", _settings.XboxScale.ToString());
+        core.SetOption("game", _game.Id); // an Xbox keeps saves on its hard disk, and every game gets its own
         core.SetOption("gamecube_dual_core", "1"); // one game at a time, so it may use more of the processor
         core.SetOption("snes_accurate", options.SnesAccurate ? "true" : "false");
         core.SetOption("genesis_pad", options.GenesisSixButtons ? "6" : "3");

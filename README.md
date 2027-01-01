@@ -11,8 +11,9 @@ A Windows app for playing your games from these systems:
 | PSP | PPSSPP |
 | Sega Saturn | Ymir |
 | Dreamcast | Flycast |
+| Xbox | xemu |
 
-You supply your own games. No console needs a BIOS file; a real one can be put in the BIOS folder that Settings opens, for games that don't work well without it. See `docs/superpowers/specs` for the design.
+You supply your own games. The Xbox also needs two files from the console itself, its boot ROM and its BIOS, in a folder named `xbox` inside the BIOS folder that Settings opens. No other console needs a BIOS file; a real one can be put in the BIOS folder for games that don't work well without it. See `docs/superpowers/specs` for the design.
 
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses

@@ -88,8 +88,49 @@ jobs:
           name: engine-${{ matrix.name }}
           path: build/native/win-x64
           if-no-files-found: error
+  # xemu can only be built with the GCC tools for Windows that its own project keeps in a container.
+  xbox:
+    runs-on: ubuntu-latest
+    container: ghcr.io/xemu-project/xemu-win64-toolchain-gcc:sha-2881edd
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    env:
+      RICHEMU_TARGET: Windows
+      RICHEMU_JOBS: "4"
+      CROSSPREFIX: x86_64-w64-mingw32.static-
+      AR: x86_64-w64-mingw32.static-gcc-ar
+      CCACHE_DIR: /tmp/ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch engine sources
+        run: |
+          git config --global --add safe.directory '*'
+          git submodule update --init --depth 1 third_party/xemu
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/native/win-x64
+          key: xemu-${{ hashFiles('native/xemu/**', 'native/include/**', 'native/build.py', 'native/patches/xemu*') }}-${{ hashFiles('.gitmodules') }}
+      - uses: actions/cache@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: /tmp/ccache
+          key: ccache-xemu-${{ github.run_id }}
+          restore-keys: ccache-xemu-
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python3 native/build.py xemu
+      - name: What went wrong
+        if: failure()
+        run: tail -60 build/xemu-win-x64/meson-logs/meson-log.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-xemu
+          path: build/native/win-x64
+          if-no-files-found: error
   test:
-    needs: engine
+    needs: [engine, xbox]
     if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 30
@@ -110,7 +151,7 @@ jobs:
           install_lavapipe: true
       - run: dotnet test --logger "console;verbosity=normal" --blame-hang-timeout 90s
   package:
-    needs: engine
+    needs: [engine, xbox]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -158,7 +199,7 @@ jobs:
                   runtime = re.match(r"(msvcp|vcruntime|concrt|libc\+\+|libunwind)", need, re.I)
                   if runtime and not local: bad.append(f"{dll.name} needs {need}, which is not included")
                   if not runtime and not local and not (system / need).exists() and not need.lower().startswith("api-ms-"): bad.append(f"{dll.name} needs {need}, which Windows doesn't have")
-          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir flycast dolphin achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
+          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir flycast dolphin xemu achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
           assert not missing, f"engines are missing: {missing}"
           assert not bad, "\n".join(bad)
       - name: Start the finished program

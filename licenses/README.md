@@ -4,6 +4,9 @@ RichEMU is free software under the GNU General Public License, version 3, becaus
 melonDS, which needs version 3, and PPSSPP, which allows it. The text of the license is in `melonDS.txt`. If you give RichEMU to someone, you must also
 offer them its complete source code.
 
+RichEMU's own code may also be used under version 2 of that license. xemu needs this, because some of its files allow no later version.
+Every game runs in a process of its own with one engine, so xemu is never combined with melonDS or Ymir, which need version 3.
+
 | Part | License |
 |---|---|
 | ares v148 (NES, SNES, Genesis, Nintendo 64) | ISC, `ares.txt` |
@@ -15,6 +18,8 @@ offer them its complete source code.
 | Our own Saturn BIOS, whose behavior follows Yabause's (https://github.com/Yabause/yabause, (C) Theo Berkau and others) | GPL 2.0 or later, `PPSSPP.txt` has the same text |
 | Flycast 2.7 (Dreamcast) | GPL 2.0 or later, `Flycast.txt` |
 | Dolphin 2612 (GameCube) | GPL 2.0 or later, `Dolphin.txt` |
+| xemu 0.8.141 (Xbox) | GPL 2.0 as a whole, `xemu.txt`; many files allow later versions |
+| Empty Xbox disk from xemu-hdd-image | made by the xemu project, without Microsoft's files |
 | rcheevos 12.5.0 (RetroAchievements) | MIT, `rcheevos.txt` |
 | Game names and details from libretro-database | CC BY-SA 4.0, `game-data.md` |
 | Avalonia, SkiaSharp, SDL3-CS, .NET, Microsoft.Data.Sqlite | MIT |

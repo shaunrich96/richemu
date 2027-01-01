@@ -17,6 +17,7 @@ public sealed record AppSettings
     public int PspScale { get; init; } = 2;
     public int DreamcastScale { get; init; } = 2;
     public int GameCubeScale { get; init; } = 2;
+    public int XboxScale { get; init; } = 2;
     /// <summary>Draws SNES pictures dot by dot. About three times slower, and only a handful of games look different.</summary>
     public bool SnesAccurate { get; init; }
     /// <summary>A few early Genesis games misbehave with the 6-button pad.</summary>

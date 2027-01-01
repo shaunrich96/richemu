@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Builds a RichEMU engine library from the pinned sources plus our patches.
 
-usage: build.py ares|ppsspp|mgba|melonds|pcsx|ymir|flycast|dolphin|achievements [extra cmake options]
+usage: build.py ares|ppsspp|mgba|melonds|pcsx|ymir|flycast|dolphin|xemu|achievements [extra cmake options]
 The submodule itself is never modified: a copy in build/ is patched and compiled.
 """
-import json, os, platform, shutil, subprocess, sys
+import hashlib, io, json, os, platform, shutil, subprocess, sys, urllib.request, zipfile
 from pathlib import Path
 
 # RICHEMU_TARGET=Windows on Linux cross-compiles with MinGW (also pass the toolchain options below).
@@ -117,6 +117,42 @@ def build_dolphin(extra):
     shutil.copytree(source / "Data/Sys", dist / "resources/dolphin", dirs_exist_ok=True, ignore=skip)
 
 
+# An empty, formatted Xbox disk made by the xemu project. It holds none of Microsoft's files.
+XBOX_DISK = ("https://github.com/xemu-project/xemu-hdd-image/releases/latest/download/xbox_hdd.qcow2.zip",
+             "d9f5a4c1224ff24cf9066067bda70cc8b9c874ea22b9c542eb2edbfc4621bb39")
+
+
+def build_xemu(extra):
+    """xemu is built with its own configure script, for Windows always from Linux with MinGW.
+
+    Linux needs the packages libglib2.0-dev libepoxy-dev libvulkan-dev libxxhash-dev libsamplerate0-dev libpcap-dev libssl-dev ninja-build.
+    For Windows, CROSSPREFIX names the MinGW tools, as in xemu's own build container.
+    """
+    source, out = stage("xemu"), ROOT / f"build/xemu-{RID}"
+    ours = source / "ui/richemu"
+    ours.mkdir(exist_ok=True)
+    for file in [*(ROOT / "native/xemu").iterdir(), *(ROOT / "native/include").iterdir()]:
+        if not (ours / file.name).exists() or (ours / file.name).read_bytes() != file.read_bytes():
+            shutil.copyfile(file, ours / file.name)
+    for name, text in (("XEMU_VERSION", "0.8.141"), ("XEMU_COMMIT", json.loads((source / ".richemu-stamp").read_text())["revision"].strip())):
+        (source / name).write_text(text)
+    out.mkdir(parents=True, exist_ok=True)
+    if not (out / "build.ninja").exists():
+        off = ("docs tools guest-agent gtk vnc tpm pa pipewire alsa sndio jack oss dbus-display spice libudev qom-cast-debug werror").split()
+        target = [f"--cross-prefix={os.environ['CROSSPREFIX']}", "--static"] if RID.startswith("win") else ["-Db_staticpic=true"]
+        run(source / "configure", "--target-list=i386-softmmu", "--extra-cflags=-DXBOX=1 -Wno-error" + os.environ.get("RICHEMU_CFLAGS", ""),
+            *target, *[f"--disable-{name}" for name in off], *extra, cwd=out)
+    file = "richemu_xemu.dll" if RID.startswith("win") else "librichemu_xemu.so"
+    run("ninja", f"-j{JOBS}", file, cwd=out)
+    dist = publish(out, "richemu_xemu")
+    run(os.environ.get("CROSSPREFIX", "") + "strip", dist / file)
+    if not (dist / "resources/xemu/xbox_hdd.qcow2").exists():
+        data = urllib.request.urlopen(XBOX_DISK[0]).read()
+        if hashlib.sha256(data).hexdigest() != XBOX_DISK[1]:
+            sys.exit("The empty Xbox disk is not the one that was checked. Look at the new one, then change the number in build.py.")
+        zipfile.ZipFile(io.BytesIO(data)).extract("xbox_hdd.qcow2", dist / "resources/xemu")
+
+
 def build_plain(name, folder, patched=False):
     """Engines that native/<name>/CMakeLists.txt knows how to build."""
     def build(extra):
@@ -137,7 +173,7 @@ def build_achievements(extra):
 
 
 if __name__ == "__main__":
-    {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "achievements": build_achievements,
+    {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "xemu": build_xemu, "achievements": build_achievements,
      "mgba": build_plain("mgba", "mgba"), "melonds": build_plain("melonds", "melonDS"),
      "pcsx": build_plain("pcsx", "pcsx_rearmed"), "ymir": build_plain("ymir", "ymir"),
      "flycast": build_plain("flycast", "flycast", patched=True)}[sys.argv[1]](sys.argv[2:])

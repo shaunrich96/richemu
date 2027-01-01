@@ -109,6 +109,34 @@ def ps1():
                    b"PLAYSTATION", b"RICHEMU", boot=bytes(4 * 2048) + license), 2)
 
 
+def xbox_bios():
+    """Takes the place of the console's BIOS. Nothing in the disc image runs; the program only reads from it."""
+    code = compile("x86_64-linux-gnu", "xbox", ["xbox.c"], 0x100000, "-m32", "-march=pentium3", "-mno-sse", "-mno-mmx", "-fno-pic", "-no-pie", "-fno-stack-protector", "-fcf-protection=none", "-fno-asynchronous-unwind-tables", "-Wl,--defsym=_start=main")
+    boot = TEMP / "xboot"
+    subprocess.run(["x86_64-linux-gnu-as", "--32", HERE / "xbox.s", "-o", f"{boot}.o"], check=True)
+    subprocess.run(["x86_64-linux-gnu-objcopy", "-O", "binary", "-j", ".boot", f"{boot}.o", f"{boot}.bin"], check=True)
+    return code.ljust(0x3FF00, b"\xff") + Path(f"{boot}.bin").read_bytes()
+
+
+def xbox(drawing):
+    """A disc as extract-xiso makes them, with a default.xbe that only says which game it is."""
+    sectors = [bytes(2048)] * 40
+    mark = b"MICROSOFT*XBOX*MEDIA"
+    sectors[32] = (mark + struct.pack("<2I", 35, 2048) + bytes(2048 - 48 + 0)).ljust(2048 - 20, b"\0")[:2048 - 20] + mark
+    sectors[33] = drawing.ljust(2048, b"\0")
+    name = b"default.xbe"
+    sectors[35] = (struct.pack("<2H2I2B", 0, 0, 36, 4096, 0x80, len(name)) + name).ljust(2048, b"\xff")
+    head = bytearray(4096)
+    head[0:4] = b"XBEH"
+    struct.pack_into("<I", head, 0x104, 0x10000)
+    struct.pack_into("<I", head, 0x118, 0x10000 + 0x200)
+    struct.pack_into("<3I", head, 0x200, 0x1D0, 0, 0x52540001)
+    title = "RICHEMU TEST".encode("utf-16-le")
+    head[0x20C:0x20C + len(title)] = title
+    sectors[36], sectors[37] = bytes(head[:2048]), bytes(head[2048:])
+    return b"".join(sectors)
+
+
 def saturn_bios():
     """Only its used beginning; the tests fill it up to the size of a real BIOS."""
     return saturn_program(HERE / "saturn.c", 0, "-DBIOS")
@@ -159,7 +187,7 @@ def gamecube():
     return disc + code
 
 
-PROGRAMS = {"GameCube.iso": gamecube, "Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
+PROGRAMS = {"XboxBios.bin": xbox_bios, "Xbox.iso": lambda: xbox(b"CPU "), "XboxGpu.iso": lambda: xbox(b"GPU "), "GameCube.iso": gamecube, "Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
 for name, build in PROGRAMS.items():
     if sys.argv[1:] and name not in sys.argv[1:]:
         continue
