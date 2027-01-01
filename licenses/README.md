@@ -10,6 +10,10 @@ offer them its complete source code.
 | PPSSPP v2.0.2 (PSP) | GPL 2.0 or later, `PPSSPP.txt` |
 | mGBA 0.10.5 (Game Boy, Game Boy Color, Game Boy Advance) | MPL 2.0, `mGBA.txt` |
 | melonDS 1.1 (Nintendo DS) | GPL 3.0 or later, `melonDS.txt` |
+| PCSX-ReARMed (PlayStation) | GPL 2.0 or later, `PCSX-ReARMed.txt` |
+| Ymir 0.4.3 (Saturn) | GPL 3.0, `melonDS.txt` has the same text |
+| Flycast 2.7 (Dreamcast) | GPL 2.0 or later, `Flycast.txt` |
+| Dolphin 2612 (GameCube) | GPL 2.0 or later, `Dolphin.txt` |
 | rcheevos 12.5.0 (RetroAchievements) | MIT, `rcheevos.txt` |
 | Game names and details from libretro-database | CC BY-SA 4.0, `game-data.md` |
 | Avalonia, SkiaSharp, SDL3-CS, .NET, Microsoft.Data.Sqlite | MIT |

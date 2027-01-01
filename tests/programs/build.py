@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the test games in this folder into tests/RichEmu.Tests/Programs. Only needed after changing one.
 
-On Ubuntu: apt install gcc-arm-none-eabi gcc-mipsel-linux-gnu gcc-sh4-linux-gnu mame-tools
+On Ubuntu: apt install gcc-arm-none-eabi gcc-mipsel-linux-gnu gcc-sh4-linux-gnu gcc-powerpc-linux-gnu mame-tools
 """
 import struct, subprocess, sys, tempfile
 from pathlib import Path
@@ -138,7 +138,30 @@ def dreamcast():
     return (folder / "disc.chd").read_bytes()
 
 
-PROGRAMS = {"Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
+def gamecube():
+    flags = "-mcpu=750", "-msoft-float", "-fno-pic", "-mno-sdata", "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-e", "_start"
+    padded = lambda data: data + bytes(-len(data) % 32)
+    code = padded(compile("powerpc-linux-gnu", "gamecube", ["gamecube.c"], 0x80010000, *flags))
+    loader = padded(compile("powerpc-linux-gnu", "gamecube-loader", ["gamecube-loader.c"], 0x81200000, f"-DSIZE={len(code)}", *flags))
+    disc = bytearray(0x4000)
+    disc[0:6] = b"GZZE01"
+    disc[0x1C:0x20] = bytes.fromhex("C2339F3D")
+    disc[0x20:0x2C] = b"RICHEMU TEST"
+    struct.pack_into(">4I", disc, 0x420, 0x4000 - 0x100, 0x3E00, 32, 32)  # program, list of files
+    struct.pack_into(">I", disc, 0x458, 1)  # America
+    disc[0x2440:0x244A] = b"2026/01/01"
+    struct.pack_into(">3I", disc, 0x2450, 0x81200000, len(loader), 0)
+    disc[0x2460:0x2460 + len(loader)] = loader
+    struct.pack_into(">3I", disc, 0x3E00, 0x01000000, 0, 1)
+    header = 0x3F00  # the program's own header, which says where its one part goes
+    struct.pack_into(">I", disc, header, 0x100)
+    struct.pack_into(">I", disc, header + 0x48, 0x80010000)
+    struct.pack_into(">I", disc, header + 0x90, len(code))
+    struct.pack_into(">I", disc, header + 0xE0, 0x80010000)
+    return disc + code
+
+
+PROGRAMS = {"GameCube.iso": gamecube, "Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
 for name, build in PROGRAMS.items():
     if sys.argv[1:] and name not in sys.argv[1:]:
         continue

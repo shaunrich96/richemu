@@ -2,6 +2,7 @@
 #include "include/richemu_core.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 int main(int argc, char** argv) {
@@ -13,6 +14,13 @@ int main(int argc, char** argv) {
   if(getenv("RICH_TEST_BOOT")) rich_set_option("n64_boot_check", "false");
   if(getenv("RICH_N64_QUALITY")) rich_set_option("n64_quality", getenv("RICH_N64_QUALITY"));
   if(getenv("RICH_SNES_ACCURATE")) rich_set_option("snes_accurate", getenv("RICH_SNES_ACCURATE"));
+  /* RICH_OPTIONS="name=value,name=value" */
+  static char text[1000];
+  if(getenv("RICH_OPTIONS")) snprintf(text, sizeof text, "%s", getenv("RICH_OPTIONS"));
+  for(char* part = strtok(text, ","); part; part = strtok(NULL, ",")) {
+    char* value = strchr(part, '=');
+    if(value) *value = 0, rich_set_option(part, value + 1);
+  }
   if(!rich_load(atoi(argv[1]), argv[2], NULL, 0)) { printf("load failed: %s\n", rich_last_error()); return 1; }
   if(argc > 5) rich_set_button(0, atoi(argv[5]), 1);
   if(getenv("RICH_POINTER")) { double x, y; if(sscanf(getenv("RICH_POINTER"), "%lf,%lf", &x, &y) == 2) rich_set_pointer(0, x, y, 1); }

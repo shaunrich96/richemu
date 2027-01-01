@@ -88,10 +88,15 @@ public sealed partial class LibraryWindow
             Choice("Look", [("Sharp", false), ("Smooth", true)], settings.Smooth, v => Keep(s => s with { Smooth = v })),
             Choice("Nintendo 64 detail", [("Original", 1), ("2x", 2), ("4x, needs a strong graphics card", 4)], settings.N64Scale, v => Keep(s => s with { N64Scale = v })),
             Choice("PSP detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x", 4)], settings.PspScale, v => Keep(s => s with { PspScale = v })),
+            Choice("Dreamcast detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.DreamcastScale, v => Keep(s => s with { DreamcastScale = v })),
+            Choice("GameCube detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.GameCubeScale, v => Keep(s => s with { GameCubeScale = v })),
             Choice("SNES picture", [("Standard", false), ("Extra accurate, needs a fast computer", true)], settings.SnesAccurate, v => Keep(s => s with { SnesAccurate = v })),
             Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
+            Head("Console BIOS files"),
+            Note("Sega Saturn games only start with a BIOS file from the console, which you supply like your games. Put it in the BIOS folder under any name. Every other console works without one. PlayStation games use a real BIOS if one is there, and so do Dreamcast games if it is named dc_boot.bin."),
+            Flat("plain", "Open the BIOS folder", OpenBiosFolder),
             .. DiscordPresence.Available ? [Head("Discord"), Choice("Show the game I'm playing on my Discord profile", [("Yes", true), ("No", false)], settings.ShowOnDiscord, v => Keep(s => s with { ShowOnDiscord = v })),
                 Note("The Discord app has to be open on this computer. A change counts from the next game you start.")] : Array.Empty<Control>(),
             Head("Updates"), UpdatePanel(settings.AutoUpdate, v => Keep(s => s with { AutoUpdate = v })),
@@ -99,9 +104,19 @@ public sealed partial class LibraryWindow
         ]);
     }
 
+    private void OpenBiosFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(_paths.Bios);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_paths.Bios) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { SayBriefly("The BIOS folder could not be opened"); }
+    }
+
     private static string Credits => $"""
         RichEMU {Program.Version}
-        NES, SNES, Genesis and Nintendo 64 games run on ares (ISC license). PSP games run on PPSSPP (GPL 2.0 or later), so RichEMU as a whole is under the GPL and its source code must be offered to anyone you give it to.
+        NES, SNES, Genesis and Nintendo 64 games run on ares (ISC license). PSP games run on PPSSPP (GPL 2.0 or later), Game Boy, Game Boy Color and Game Boy Advance games on mGBA (MPL 2.0), DS games on melonDS (GPL 3.0 or later), PlayStation games on PCSX-ReARMed (GPL 2.0 or later), Saturn games on Ymir (GPL 3.0), Dreamcast games on Flycast (GPL 2.0 or later) and GameCube games on Dolphin (GPL 2.0 or later). RichEMU as a whole is under the GPL, version 3, and its source code must be offered to anyone you give it to.
         Trophies by RetroAchievements (rcheevos, MIT license).
         Game names and details from libretro-database (CC BY-SA 4.0), artwork from the libretro thumbnails project, descriptions from Wikipedia (CC BY-SA 4.0).
         The full licenses are in the licenses folder.

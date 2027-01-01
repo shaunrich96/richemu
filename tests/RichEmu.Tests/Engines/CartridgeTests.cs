@@ -12,7 +12,7 @@ public sealed class CartridgeTests : IDisposable
     public void Dispose() => _folder.Dispose();
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Draws_a_picture_at_the_right_size_and_speed(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -27,7 +27,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Holding_A_turns_the_screen_red(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -45,7 +45,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Produces_one_second_of_audible_sound_per_second(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -60,7 +60,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Loading_a_state_replays_the_same_picture(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -82,7 +82,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Rejects_a_damaged_state_and_keeps_running(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -93,7 +93,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Achievements_can_read_memory(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -109,7 +109,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Battery_save_survives_closing_the_game(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -127,7 +127,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Never_writes_beside_the_game(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -139,7 +139,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Opens_a_path_with_accents_and_Japanese(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -150,7 +150,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Explains_a_damaged_or_missing_game(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -160,7 +160,7 @@ public sealed class CartridgeTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64),
-        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast)]
+        InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds), InlineData(SystemId.Ps1), InlineData(SystemId.Saturn), InlineData(SystemId.Dreamcast), InlineData(SystemId.GameCube)]
     public void Rejects_a_damaged_battery_save(SystemId system)
     {
         var rom = TestRom.For(system);
@@ -208,6 +208,36 @@ public sealed class CartridgeTests : IDisposable
             Assert.Equal(0xFFu, core.CenterPixel() & 0xFF);
         }
         finally { ((NativeCore)CoreFactory.Create(SystemId.Snes)).SetOption("snes_accurate", "true"); }
+    }
+
+    [Fact]
+    public void GameCube_states_and_reset_work_the_way_the_app_runs_it()
+    {
+        var rom = TestRom.For(SystemId.GameCube);
+        var core = (NativeCore)CoreFactory.Create(SystemId.GameCube);
+        try
+        {
+            core.SetOption("gamecube_dual_core", "1");
+            core.SetOption("gamecube_scale", "2");
+            core.Load(Write(rom), new CorePaths(CoreFactory.ResourceFolder, _folder.Path), []);
+            var counter = new byte[1];
+            byte Counter() { core.ReadMemory(rom.CounterAddress, counter); return counter[0]; }
+            core.Run(40);
+            byte[] save = core.GetSave(), state = core.SaveState();
+            byte then = Counter();
+            core.Run(30);
+            Assert.InRange(Counter(), then + 29, then + 31);
+            Assert.Throws<EmulationException>(() => core.LoadState(state[..(state.Length / 3)]));
+            core.Run(2);
+            core.LoadState(state);
+            Assert.Equal(then, Counter());
+            core.Run(5);
+            core.Reset();
+            core.Run(5);
+            Assert.InRange(Counter(), 1, 10);
+            Assert.Equal(save, core.GetSave());
+        }
+        finally { core.SetOption("gamecube_dual_core", "0"); core.SetOption("gamecube_scale", "1"); core.Dispose(); }
     }
 
     [Fact]

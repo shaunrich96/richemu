@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [ares, ppsspp, mgba, melonds, pcsx, ymir, flycast, achievements]
+        name: [ares, ppsspp, mgba, melonds, pcsx, ymir, flycast, dolphin, achievements]
     env:
       RICHEMU_RELEASE: "1"
       RICHEMU_JOBS: "4"
@@ -47,6 +47,11 @@ jobs:
             git -C third_party/flycast submodule update --init --depth 1 core/deps/libchdr core/deps/Vulkan-Headers core/deps/VulkanMemoryAllocator \
               core/deps/glslang core/deps/xbyak core/deps/asio core/deps/tinygettext core/deps/libjuice
             git -C third_party/flycast/core/deps/tinygettext submodule update --init --depth 1 external/tinycmmc
+          elif [ "${{ matrix.name }}" = dolphin ]; then
+            cd third_party/dolphin/Externals
+            git submodule update --init --depth 1 --jobs 8 SFML/SFML Vulkan-Headers VulkanMemoryAllocator bzip2/bzip2 cpp-ipc/cpp-ipc cpp-optparse/cpp-optparse curl/curl enet/enet fmt/fmt \
+              glslang/glslang imgui/imgui implot/implot libspng/libspng lz4/lz4 minizip-ng/minizip-ng pugixml/pugixml spirv_cross/SPIRV-Cross tinygltf/tinygltf \
+              watcher/watcher wil xxhash/xxHash zlib-ng/zlib-ng zstd/zstd libusb/libusb hidapi/hidapi-src
           fi
       - id: cache
         uses: actions/cache@v4
@@ -153,7 +158,7 @@ jobs:
                   runtime = re.match(r"(msvcp|vcruntime|concrt|libc\+\+|libunwind)", need, re.I)
                   if runtime and not local: bad.append(f"{dll.name} needs {need}, which is not included")
                   if not runtime and not local and not (system / need).exists() and not need.lower().startswith("api-ms-"): bad.append(f"{dll.name} needs {need}, which Windows doesn't have")
-          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir flycast achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
+          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir flycast dolphin achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
           assert not missing, f"engines are missing: {missing}"
           assert not bad, "\n".join(bad)
       - name: Start the finished program
