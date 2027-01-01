@@ -1,0 +1,66 @@
+name: Windows
+on:
+  push:
+    branches: [build-app, main]
+    paths-ignore: ["docs/**", "**.md"]
+  workflow_dispatch:
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [ares, ppsspp]
+    env:
+      RICHEMU_RELEASE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch engine sources
+        shell: bash
+        run: |
+          git submodule update --init --depth 1 third_party/${{ matrix.name }}
+          if [ "${{ matrix.name }}" = ppsspp ]; then
+            cd third_party/ppsspp
+            git submodule update --init --depth 1 --jobs 8 libretro/libretro-common ext/armips ext/glslang \
+              ext/SPIRV-Cross ext/rapidjson ext/miniupnp ext/zstd ext/cpu_features ext/rcheevos ext/libchdr \
+              ext/lua ext/freetype ext/nanosvg ext/aemu_postoffice ext/discord-rpc ext/OpenXR-SDK
+            git -C ext/armips submodule update --init --recursive --depth 1
+          fi
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/native/win-x64
+          key: ${{ matrix.name }}-${{ hashFiles('native/**') }}-${{ hashFiles('.gitmodules') }}
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: python native/build.py ${{ matrix.name }} -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.name }}
+          path: build/native/win-x64
+          if-no-files-found: error
+  test:
+    needs: engine
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: engine-*
+          merge-multiple: true
+          path: build/native/win-x64
+      - run: dotnet test --logger "console;verbosity=normal" --blame-hang-timeout 90s

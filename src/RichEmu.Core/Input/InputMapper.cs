@@ -1,0 +1,95 @@
+namespace RichEmu.Core.Input;
+
+/// <summary>Turns what is physically pressed into what the console sees.</summary>
+public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputState
+{
+    public const int Players = 4;
+    private static readonly TimeSpan PauseHold = TimeSpan.FromSeconds(0.5);
+    private const double TurboPeriod = 1 / 14.0;
+    private static readonly EmuControl[] Controls = Enum.GetValues<EmuControl>();
+
+    private sealed class State
+    {
+        public readonly bool[] Buttons = new bool[Controls.Length];
+        public readonly TimeSpan?[] HeldSince = new TimeSpan?[Controls.Length];
+        public (short X, short Y) Stick;
+        public TimeSpan? PauseSince;
+        public bool PauseFired, GuideWasDown;
+    }
+
+    private readonly State[] _states = [.. Enumerable.Range(0, Players).Select(_ => new State())];
+
+    /// <summary>True for the one update in which the pause menu should open.</summary>
+    public bool PauseRequested { get; private set; }
+
+    public bool Button(int player, EmuButton button) => _states[player].Buttons[(int)button];
+    public (short X, short Y) Stick(int player) => _states[player].Stick;
+
+    /// <summary>Call once per frame for each connected player, starting with player 0.</summary>
+    public void Update(int player, RawPad pad, TimeSpan now)
+    {
+        if (player == 0) PauseRequested = false;
+        var state = _states[player];
+        var profile = profiles(player);
+        var settings = profile.Settings;
+
+        float Amount(PadInput input) => input.Axis switch
+        {
+            PadAxis.LeftX or PadAxis.LeftY => StickAmount(pad, input, PadAxis.LeftX, settings.LeftDeadZone, settings.LeftSensitivity, settings.InvertLeftX, settings.InvertLeftY),
+            PadAxis.RightX or PadAxis.RightY => StickAmount(pad, input, PadAxis.RightX, settings.RightDeadZone, settings.RightSensitivity, settings.InvertRightX, settings.InvertRightY),
+            _ => pad.Amount(input),
+        };
+        bool IsDown(PadInput input)
+        {
+            float amount = Amount(input);
+            return input.Axis is PadAxis.LeftTrigger or PadAxis.RightTrigger ? amount >= settings.TriggerThreshold : amount >= 0.5f;
+        }
+
+        foreach (var control in Controls)
+        {
+            int index = (int)control;
+            bool down = profile[control].Any(IsDown);
+            state.HeldSince[index] = down ? state.HeldSince[index] ?? now : null;
+            if (down && settings.Turbo.Contains(control))
+                down = (now - state.HeldSince[index]!.Value).TotalSeconds % TurboPeriod < TurboPeriod / 2;
+            state.Buttons[index] = down;
+        }
+
+        float Direction(EmuControl control) => profile[control].Select(Amount).DefaultIfEmpty(0).Max();
+        state.Stick = (ToShort(Direction(EmuControl.StickRight) - Direction(EmuControl.StickLeft)),
+                       ToShort(Direction(EmuControl.StickDown) - Direction(EmuControl.StickUp)));
+
+        UpdatePause(state, settings.PauseChord.All(IsDown), pad[PadButton.Guide], now);
+    }
+
+    /// <summary>The controller was unplugged: let go of everything and pause.</summary>
+    public void Disconnect(int player)
+    {
+        _states[player] = new State();
+        PauseRequested = true;
+    }
+
+    private void UpdatePause(State state, bool chord, bool guide, TimeSpan now)
+    {
+        if (guide && !state.GuideWasDown) PauseRequested = true;
+        state.GuideWasDown = guide;
+        if (!chord) { state.PauseSince = null; state.PauseFired = false; return; }
+        state.PauseSince ??= now;
+        if (state.PauseFired || now - state.PauseSince < PauseHold) return;
+        state.PauseFired = true;
+        PauseRequested = true;
+    }
+
+    /// <summary>Applies a round dead zone, so diagonals feel the same as straight pushes.</summary>
+    private static float StickAmount(RawPad pad, PadInput input, PadAxis xAxis, float deadZone, float sensitivity, bool invertX, bool invertY)
+    {
+        float x = pad[xAxis], y = pad[xAxis + 1];
+        float length = MathF.Sqrt(x * x + y * y);
+        if (length <= deadZone || length == 0) return 0;
+        float scale = Math.Min(1f, (length - deadZone) / (1f - deadZone) * sensitivity) / length;
+        float value = input.Axis == xAxis ? x * (invertX ? -1 : 1) : y * (invertY ? -1 : 1);
+        return Math.Clamp(value * scale * input.Direction, 0f, 1f);
+    }
+
+    private static short ToShort(float value) => (short)Math.Round(Math.Clamp(value, -1f, 1f) * 32767);
+}

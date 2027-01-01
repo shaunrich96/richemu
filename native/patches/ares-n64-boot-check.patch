@@ -1,0 +1,37 @@
+diff --git a/ares/n64/pif/hle.cpp b/ares/n64/pif/hle.cpp
+index 0e87d80..e37d628 100644
+--- a/ares/n64/pif/hle.cpp
++++ b/ares/n64/pif/hle.cpp
+@@ -341,7 +341,7 @@ auto PIF::mainHLE() -> void {
+           " != cpu:", 
+           hex(intram.cpuChecksum[0], 2L), hex(intram.cpuChecksum[1], 2L), hex(intram.cpuChecksum[2], 2L),
+           hex(intram.cpuChecksum[3], 2L), hex(intram.cpuChecksum[4], 2L), hex(intram.cpuChecksum[5], 2L));
+-        if constexpr(Accuracy::PIF::IPL2Checksum) {
++        if(system.bootCheck) {  //RichEMU: can be turned off for our own test programs
+           state = Error;
+           return;
+         }
+diff --git a/ares/n64/system/system.cpp b/ares/n64/system/system.cpp
+index 74c2e1e..826f10a 100644
+--- a/ares/n64/system/system.cpp
++++ b/ares/n64/system/system.cpp
+@@ -34,6 +34,7 @@ auto option(string name, string value) -> bool {
+   if(vulkan.internalUpscale == 1) vulkan.supersampleScanout = false;
+   vulkan.outputUpscale = vulkan.supersampleScanout ? 1 : vulkan.internalUpscale;
+   #endif
++  if(name == "Boot Check") system.bootCheck = value.boolean();
+   if(name == "Homebrew Mode") system.homebrewMode = value.boolean();
+   if(name == "Recompiler") {
+     if constexpr(Accuracy::CPU::Recompiler) {
+diff --git a/ares/n64/system/system.hpp b/ares/n64/system/system.hpp
+index 1f96f18..52f63c4 100644
+--- a/ares/n64/system/system.hpp
++++ b/ares/n64/system/system.hpp
+@@ -1,6 +1,7 @@
+ struct System {
+   Node::System node;
+   VFS::Pak pak;
++  bool bootCheck = true;
+   bool homebrewMode = false;
+   bool expansionPak = true;
+   u8 configuredControllerPakBankCount = 1;

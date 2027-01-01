@@ -40,6 +40,8 @@ public static class Engine
     public static IEmulatorCore Open(SystemId system, string rom, TempFolder folder, byte[]? save = null)
     {
         var core = CoreFactory.Create(system);
+        // Our N64 test program carries its own unsigned boot code.
+        if (system == SystemId.N64) ((NativeCore)core).SetOption("n64_boot_check", "false");
         try { core.Load(rom, new CorePaths(CoreFactory.ResourceFolder, folder.Path), save); }
         catch { core.Dispose(); throw; }
         return core;

@@ -13,6 +13,10 @@
 #include <string>
 #include <vector>
 
+#if defined(__APPLE__)
+  #include <dlfcn.h>
+#endif
+
 auto nesReadCartridge(uint16_t address) -> uint8_t;
 namespace ares::Famicom { auto load(Node::System& node, string name) -> bool; }
 namespace ares::SuperFamicom { auto load(Node::System& node, string name) -> bool; auto option(string name, string value) -> bool; }
@@ -53,6 +57,7 @@ struct Host : ares::Platform {
   std::deque<int16_t> audioQueue;
   std::map<std::string, std::string> options;
   std::string error;
+  bool graphicsFailed = false;
 
   auto attach(ares::Node::Object node) -> void override {
     if(auto stream = node->cast<ares::Node::Audio::Stream>()) {
@@ -70,6 +75,11 @@ struct Host : ares::Platform {
     if(name == "Gamepad") return controllerPak ? controllerPak->pak : nullptr;
     if(name.endsWith(" Cartridge")) return game->pak;
     return console->pak;
+  }
+
+  auto status(string_view message) -> void override {
+    if(string{message}.beginsWith("Vulkan init failed")) graphicsFailed = true;
+    if(getenv("RICHEMU_LOG")) fprintf(stderr, "[ares] %s\n", (const char*)string{message});
   }
 
   auto refreshRateHint(double rate) -> void override { if(rate > 1) refresh = rate; }
@@ -209,6 +219,17 @@ auto restoreSave(const uint8_t* data, size_t size) -> bool {
   return true;
 }
 
+// macOS has no Vulkan of its own; use the copy that sits beside this library.
+auto findVulkan() -> void {
+#if defined(__APPLE__)
+  Dl_info info;
+  if(!dladdr((void*)&rich_load, &info)) return;
+  std::string path = info.dli_fname;
+  path = path.substr(0, path.rfind('/') + 1) + "libMoltenVK.dylib";
+  setenv("GRANITE_VULKAN_LIBRARY", path.c_str(), 0);
+#endif
+}
+
 auto fail(const std::string& message) -> int {
   rich_unload();
   host.error = message;
@@ -290,17 +311,23 @@ int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save
   if(system == RICH_NES) {
     loaded = ares::Famicom::load(host.root, {"[Nintendo] Famicom (", region, ")"});
   } else if(system == RICH_SNES) {
+    // Must be set before loading: it selects which picture chip implementation exists.
+    ares::SuperFamicom::option("Pixel Accuracy", host.option("snes_accurate", "true").c_str());
     loaded = ares::SuperFamicom::load(host.root, {"[Nintendo] Super Famicom (", region, ")"});
   } else if(system == RICH_GENESIS) {
     ares::MegaDrive::option("TMSS", "false");
     loaded = ares::MegaDrive::load(host.root, {"[Sega] Mega Drive (", region, ")"});
   } else {
+    findVulkan();
+    host.graphicsFailed = false;
     ares::Nintendo64::option("Quality", host.option("n64_quality", "SD").c_str());
     ares::Nintendo64::option("Enable GPU acceleration", "true");
     ares::Nintendo64::option("Recompiler", host.option("n64_recompiler", "true").c_str());
     ares::Nintendo64::option("Expansion Pak", "true");
+    ares::Nintendo64::option("Boot Check", host.option("n64_boot_check", "true").c_str());
     loaded = ares::Nintendo64::load(host.root, {"[Nintendo] Nintendo 64 (", region, ")"});
   }
+  if(host.graphicsFailed) return fail("N64 games need a graphics card with Vulkan support. Updating your graphics driver may help.");
   if(!loaded) return fail("The console could not be started for this game.");
 
   if(!host.connect("Cartridge Slot")) return fail("The game could not be inserted.");

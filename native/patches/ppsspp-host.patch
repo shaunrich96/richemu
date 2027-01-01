@@ -1,0 +1,30 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 773b7c9..a3b5ac6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1336,6 +1336,10 @@ file(GLOB UIImages CONFIGURE_DEPENDS
+     assets/ui_images/*.svg
+ )
+ 
++if(RICHEMU_NATIVE_DIR)
++	add_subdirectory(${RICHEMU_NATIVE_DIR}/ppsspp richemu_ppsspp)
++endif()
++
+ if(HEADLESS)
+ 	set(HeadlessSource
+ 		headless/AndroidHeadlessGLContext.h
+diff --git a/Common/GPU/Vulkan/VulkanLoader.cpp b/Common/GPU/Vulkan/VulkanLoader.cpp
+index 3d89a3c..95cb085 100644
+--- a/Common/GPU/Vulkan/VulkanLoader.cpp
++++ b/Common/GPU/Vulkan/VulkanLoader.cpp
+@@ -438,6 +438,10 @@ static VulkanLibraryHandle VulkanLoadLibrary(std::string *errorString) {
+ 	}
+ #endif
+ 
++	// RichEMU: the host application can say where the library is.
++	if (!lib && getenv("RICHEMU_VULKAN_LIBRARY")) {
++		lib = dlopen(getenv("RICHEMU_VULKAN_LIBRARY"), RTLD_NOW | RTLD_LOCAL);
++	}
+ 	if (!lib) {
+ 		for (int i = 0; i < ARRAY_SIZE(so_names); i++) {
+ 			lib = dlopen(so_names[i], RTLD_NOW | RTLD_LOCAL);

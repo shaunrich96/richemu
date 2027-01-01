@@ -7,6 +7,7 @@ if(APPLE)
   target_link_libraries(richemu_ares PRIVATE "-framework Cocoa" "-framework IOKit")
   # ares translates N64 code into its data segment, which must be allowed to become executable.
   target_link_options(richemu_ares PRIVATE "LINKER:-segprot,__DATA,rwx,rw")
+  set_target_properties(richemu_ares PROPERTIES BUILD_RPATH "@loader_path")
 elseif(WIN32)
   target_link_libraries(richemu_ares PRIVATE ws2_32 ole32 shell32 shlwapi winmm)
 endif()

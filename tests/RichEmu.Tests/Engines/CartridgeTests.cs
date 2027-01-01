@@ -1,0 +1,152 @@
+using RichEmu.Core;
+
+namespace RichEmu.Tests.Engines;
+
+[Collection("engine")]
+public sealed class CartridgeTests : IDisposable
+{
+    private readonly TempFolder _folder = new();
+    private string Write(TestRom rom) => _folder.File("test" + rom.Extension, rom.Data);
+    private IEmulatorCore Open(TestRom rom, byte[]? save = null) => Engine.Open(rom.System, Write(rom), _folder, save);
+    public void Dispose() => _folder.Dispose();
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Draws_a_picture_at_the_right_size_and_speed(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        using var core = Open(rom);
+        core.Run(60);
+        var video = core.Video;
+        Assert.InRange(video.Width, 240, 1420);
+        Assert.InRange(video.Height, 220, 490);
+        Assert.InRange(video.Aspect, rom.MinAspect, 1.6);
+        Assert.InRange(core.FramesPerSecond, 59.8, 60.2);
+        Assert.NotEqual(0xFF000000, core.CenterPixel());
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Holding_A_turns_the_screen_red(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        using var core = Open(rom);
+        core.Run(30);
+        uint before = core.CenterPixel();
+        core.Run(3, new Held(rom.RedButton));
+        uint held = core.CenterPixel();
+        Assert.NotEqual(before, held);
+        Assert.True((held >> 16 & 0xFF) > 2 * (held & 0xFF), $"expected red, got {held:X8}");
+        core.Run(3);
+        uint released = core.CenterPixel();
+        Assert.True((released >> 16 & 0xFF) < 2 * (released & 0xFF), $"expected not red, got {released:X8}");
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Produces_one_second_of_audible_sound_per_second(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        using var core = Open(rom);
+        core.Run(30);
+        var buffer = new short[200_000];
+        core.ReadAudio(buffer);
+        int frames = 0;
+        for (int i = 0; i < 60; i++) { core.Run(1); frames += core.ReadAudio(buffer.AsSpan(frames * 2)); }
+        Assert.InRange(frames, 47_500, 48_500);
+        if (rom.Audible) Assert.True(buffer.Take(frames * 2).Max(Math.Abs) > 500, "silent");
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Loading_a_state_replays_exactly_the_same_picture(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        using var core = Open(rom);
+        core.Run(45);
+        byte[] state = core.SaveState();
+        core.Run(30);
+        uint[] first = core.Video.Pixels.ToArray();
+        core.Run(7); // the colors repeat every 16 frames
+        Assert.NotEqual(first, core.Video.Pixels.ToArray());
+        core.LoadState(state);
+        core.Run(30);
+        Assert.Equal(first, core.Video.Pixels.ToArray());
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Rejects_a_damaged_state_and_keeps_running(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        using var core = Open(rom);
+        core.Run(5);
+        Assert.Throws<EmulationException>(() => core.LoadState(new byte[500]));
+        core.Run(5);
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Achievements_can_read_memory(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        using var core = Open(rom);
+        core.Run(40);
+        var a = new byte[1]; var b = new byte[1];
+        Assert.Equal(1, core.ReadMemory(rom.CounterAddress, a));
+        core.Run(5);
+        core.ReadMemory(rom.CounterAddress, b);
+        // A real NES can miss one vertical blank when a game polls for it.
+        Assert.InRange((byte)(b[0] - a[0]), 4, 5);
+        Assert.Equal(0, core.ReadMemory(0xFFFFFF, a));
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Battery_save_survives_closing_the_game(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        byte[] fresh, save;
+        using (var core = Open(rom))
+        {
+            fresh = core.GetSave();
+            core.Run(100);
+            save = core.GetSave();
+        }
+        Assert.NotEmpty(save);
+        Assert.NotEqual(fresh, save);
+        using var again = Open(rom, save);
+        Assert.Equal(save, again.GetSave());
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Never_writes_beside_the_game(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        string path = Write(rom);
+        byte[] before = File.ReadAllBytes(path);
+        using (var core = Engine.Open(system, path, _folder)) { core.Run(20); core.GetSave(); }
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal([path], Directory.GetFileSystemEntries(_folder.Path));
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Opens_a_path_with_accents_and_Japanese(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        string path = _folder.File("Pokémon ゲーム" + rom.Extension, rom.Data);
+        using var core = Engine.Open(system, path, _folder);
+        core.Run(20); // the N64 takes a few frames to start
+        Assert.True(core.Video.Number > 0);
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Explains_a_damaged_or_missing_game(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        string bad = _folder.File("bad" + rom.Extension, [1, 2, 3, 4, 5]);
+        Assert.Contains("not a valid game", Assert.Throws<EmulationException>(() => Engine.Open(system, bad, _folder)).Message);
+        Assert.Contains("could not be opened", Assert.Throws<EmulationException>(() => Engine.Open(system, bad + "x", _folder)).Message);
+    }
+
+    [Theory, InlineData(SystemId.Nes), InlineData(SystemId.Snes), InlineData(SystemId.Genesis), InlineData(SystemId.N64)]
+    public void Rejects_a_damaged_battery_save(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        string path = Write(rom);
+        Assert.Contains("save file", Assert.Throws<EmulationException>(() => Engine.Open(system, path, _folder, [1, 2, 3, 4, 5, 6])).Message);
+    }
+}

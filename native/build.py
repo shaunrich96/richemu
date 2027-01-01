@@ -1,14 +1,28 @@
 #!/usr/bin/env python3
 """Builds a RichEMU engine library from the pinned sources plus our patches.
 
-usage: build.py ares [extra cmake options]
+usage: build.py ares|ppsspp [extra cmake options]
 The submodule itself is never modified: a copy in build/ is patched and compiled.
 """
-import os, platform, shutil, subprocess, sys
+import json, os, platform, shutil, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RID = {"Darwin": "osx-arm64", "Windows": "win-x64"}[platform.system()]
+
+def jobs():
+    """Leave two cores free, and allow about 2.5 GB of memory per compiler."""
+    cores = max(1, (os.cpu_count() or 4) - 2)
+    try:
+        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        return str(cores)
+    return str(max(1, min(cores, int(memory / 2.5e9))))
+
+
+JOBS = jobs()
+# Whole-program optimization is slow to link; release builds set RICHEMU_RELEASE=1.
+IPO = "ON" if os.environ.get("RICHEMU_RELEASE") == "1" else "OFF"
 
 
 def run(*args, **kw):
@@ -17,37 +31,77 @@ def run(*args, **kw):
 
 
 def stage(name):
-    """Copy the sources and apply native/patches/<name>*.patch, only when either changed."""
+    """Copy the sources and apply native/patches/<name>*.patch.
+
+    Only files whose content differs are rewritten, so a changed patch recompiles little.
+    """
     source, target = ROOT / "third_party" / name, ROOT / "build" / f"{name}-src"
     patches = sorted((ROOT / "native/patches").glob(f"{name}*.patch"))
     revision = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True)
-    stamp = revision + "".join(p.read_text(encoding="utf-8") for p in patches)
+    texts = [p.read_text(encoding="utf-8") for p in patches]
     marker = target / ".richemu-stamp"
-    if marker.exists() and marker.read_text(encoding="utf-8") == stamp:
+    try:
+        old = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    patched = sorted({line[6:] for t in texts for line in t.splitlines() if line.startswith("+++ b/")})
+    if old.get("revision") != revision:
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(source, target, ignore=shutil.ignore_patterns(".git"), symlinks=True)
+    elif old.get("patches") == texts:
         return target
-    if target.exists():
-        shutil.rmtree(target)
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns(".git"), symlinks=True)
+    before = {}
+    for name_ in set(patched) | set(old.get("patched", [])):
+        file = target / name_
+        before[file] = (file.read_bytes(), file.stat())
+        shutil.copyfile(source / name_, file)
     for patch in patches:
         run("git", "apply", "--whitespace=nowarn", f"--directory=build/{name}-src", patch, cwd=ROOT)
-    marker.write_text(stamp, encoding="utf-8")
+    for file, (content, info) in before.items():
+        if file.read_bytes() == content:
+            os.utime(file, ns=(info.st_atime_ns, info.st_mtime_ns))
+    marker.write_text(json.dumps({"revision": revision, "patches": texts, "patched": patched}), encoding="utf-8")
     return target
 
 
 def build_ares(extra):
     source, out = stage("ares"), ROOT / "build/ares"
+    # macOS has no Vulkan of its own; N64 needs MoltenVK from ares' dependency bundle.
+    vulkan = ROOT / ".tools/ares-deps/ares-deps-macos-universal"
+    if vulkan.exists():
+        extra = [f"-DCMAKE_PREFIX_PATH={vulkan}", *extra]
     run("cmake", "-S", source, "-B", out, "-DCMAKE_BUILD_TYPE=Release", "-DARES_CORES=fc;sfc;md;n64",
-        "-DARES_BUILD_LOCAL=OFF", "-DARES_ENABLE_CHD=OFF", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+        "-DARES_BUILD_LOCAL=OFF", "-DARES_SKIP_DEPS=ON", f"-DENABLE_IPO={IPO}", "-DARES_ENABLE_CHD=OFF", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
         f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
     run("cmake", "--build", out, "--config", "Release", "--target", "richemu_ares",
-        "--parallel", str(os.cpu_count() or 4))
+        "--parallel", JOBS)
+    dist = publish(out, "richemu_ares")
+    if RID.startswith("osx") and vulkan.exists():
+        shutil.copy2(vulkan / "lib/libMoltenVK.dylib", dist)
+    shutil.copytree(source / "mia/Database", dist / "resources/Database", dirs_exist_ok=True)
+
+
+def publish(out, name):
+    """Put the finished library where the app and the tests look for it."""
     dist = ROOT / "build/native" / RID
     dist.mkdir(parents=True, exist_ok=True)
-    pattern = "richemu_ares.dll" if RID.startswith("win") else "librichemu_ares.dylib"
-    shutil.copy2(next(p for p in out.rglob(pattern) if p.is_file()), dist)
-    shutil.copytree(source / "mia/Database", dist / "resources/Database", dirs_exist_ok=True)
-    print("built", dist / pattern)
+    file = f"{name}.dll" if RID.startswith("win") else f"lib{name}.dylib"
+    shutil.copy2(next(p for p in out.rglob(file) if p.is_file()), dist)
+    print("built", dist / file)
+    return dist
+
+
+def build_ppsspp(extra):
+    source, out = stage("ppsspp"), ROOT / "build/ppsspp"
+    run("cmake", "-S", source, "-B", out, "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+        "-DHEADLESS=OFF", "-DHEADLESS_CROSS=ON", "-DUNITTEST=OFF", "-DATLAS_TOOL=OFF", "-DUSE_DISCORD=OFF",
+        "-DUSE_SYSTEM_LIBPNG=OFF", f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
+    run("cmake", "--build", out, "--config", "Release", "--target", "richemu_ppsspp", "--parallel", JOBS)
+    dist = publish(out, "richemu_ppsspp")
+    skip = shutil.ignore_patterns("debugger", "ui_images", "upload", "themes", "compatvr.ini", "gamecontrollerdb.txt", "*.wav")
+    shutil.copytree(source / "assets", dist / "resources/ppsspp", dirs_exist_ok=True, ignore=skip)
 
 
 if __name__ == "__main__":
-    {"ares": build_ares}[sys.argv[1]](sys.argv[2:])
+    {"ares": build_ares, "ppsspp": build_ppsspp}[sys.argv[1]](sys.argv[2:])
