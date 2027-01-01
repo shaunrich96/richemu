@@ -19,6 +19,7 @@ jobs:
         name: [ares, ppsspp]
     env:
       RICHEMU_RELEASE: "1"
+      RICHEMU_JOBS: "4"
     steps:
       - uses: actions/checkout@v4
       - name: Fetch engine sources
@@ -42,7 +43,16 @@ jobs:
       - name: Build
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
-        run: python native/build.py ${{ matrix.name }} -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+        run: |
+          if [ "${{ matrix.name }}" = ares ]; then
+            # The standalone LLVM on the runner can lag behind Visual Studio's C++ library; its own copy can't.
+            vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)
+            clang=$(cygpath -m "$vs/VC/Tools/Llvm/x64/bin/clang-cl.exe")
+            "$clang" --version
+            python native/build.py ares -G Ninja "-DCMAKE_C_COMPILER=$clang" "-DCMAKE_CXX_COMPILER=$clang" -DARES_UNITY_CORES=ON
+          else
+            python native/build.py ppsspp -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: engine-${{ matrix.name }}

@@ -20,7 +20,7 @@ def jobs():
     return str(max(1, min(cores, int(memory / 2.5e9))))
 
 
-JOBS = jobs()
+JOBS = os.environ.get("RICHEMU_JOBS") or jobs()
 # Whole-program optimization is slow to link; release builds set RICHEMU_RELEASE=1.
 IPO = "ON" if os.environ.get("RICHEMU_RELEASE") == "1" else "OFF"
 

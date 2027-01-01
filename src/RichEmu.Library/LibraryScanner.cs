@@ -1,0 +1,48 @@
+namespace RichEmu.Library;
+
+public sealed record ScanProgress(int Done, int Total, string File);
+public sealed record ScanResult(int Found, int Skipped, IReadOnlyList<string> Unreadable);
+
+public sealed class LibraryScanner(LibraryDb db, string artFolder)
+{
+    /// <summary>Looks through the folders for games. Only ever reads the files in them.</summary>
+    public Task<ScanResult> ScanAsync(IEnumerable<string> folders, IProgress<ScanProgress>? progress, CancellationToken cancel) => Task.Run(() =>
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+        string[] present = [.. folders.Where(Directory.Exists)];
+        string[] files = [.. present.SelectMany(f => Directory.EnumerateFiles(f, "*", options)).Where(RomIdentifier.MayBeGame).Distinct()];
+        int found = 0, skipped = 0;
+        var unreadable = new List<string>();
+        for (int i = 0; i < files.Length; i++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            string path = files[i];
+            progress?.Report(new ScanProgress(i, files.Length, Path.GetFileName(path)));
+            try
+            {
+                var info = new FileInfo(path);
+                if (db.IsCurrent(path, info.Length, info.LastWriteTimeUtc.Ticks)) { found++; continue; }
+                if (RomIdentifier.Identify(path) is not { } rom) { skipped++; continue; }
+                var facts = GameDatabase.Find(rom.System, rom.Keys);
+                string title = facts is not null ? GameDatabase.DisplayTitle(facts.Name)
+                    : !string.IsNullOrWhiteSpace(rom.EmbeddedTitle) ? rom.EmbeddedTitle
+                    : GameDatabase.DisplayTitle(Path.GetFileNameWithoutExtension(path));
+                db.Save(rom, path, info.Length, info.LastWriteTimeUtc.Ticks, title, facts);
+                if (rom.EmbeddedIcon is { Length: > 0 } icon)
+                    Core.Storage.AtomicFile.Write(Path.Combine(artFolder, rom.Id, "icon.png"), icon);
+                found++;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                unreadable.Add(path);
+            }
+        }
+        foreach (var game in db.Games())
+        {
+            bool missing = !File.Exists(game.Path);
+            if (missing != game.Missing) db.SetMissing(game.Id, missing);
+        }
+        progress?.Report(new ScanProgress(files.Length, files.Length, ""));
+        return new ScanResult(found, skipped, unreadable);
+    }, cancel);
+}

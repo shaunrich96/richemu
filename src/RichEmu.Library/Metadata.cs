@@ -1,0 +1,147 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using RichEmu.Core;
+using RichEmu.Core.Storage;
+
+namespace RichEmu.Library;
+
+public enum ArtKind { Box, Title, Screenshot }
+
+/// <summary>Fetches artwork and descriptions. Sends only the game's public name, never anything about the person.</summary>
+public sealed partial class MetadataService : IDisposable
+{
+    public const int MaxRequests = 4;
+    private static readonly TimeSpan RetryMissingAfter = TimeSpan.FromDays(30);
+    private static readonly Dictionary<SystemId, string> ThumbnailFolders = new()
+    {
+        [SystemId.Nes] = "Nintendo - Nintendo Entertainment System", [SystemId.Snes] = "Nintendo - Super Nintendo Entertainment System",
+        [SystemId.Genesis] = "Sega - Mega Drive - Genesis", [SystemId.N64] = "Nintendo - Nintendo 64", [SystemId.Psp] = "Sony - PlayStation Portable",
+    };
+    private static readonly string[] Regions = ["USA", "World", "USA, Europe", "Europe", "Japan, USA", "Japan"];
+
+    private readonly HttpClient _http;
+    private readonly string _artFolder;
+    private readonly SemaphoreSlim _slots = new(MaxRequests);
+
+    public MetadataService(string artFolder, string version, HttpMessageHandler? handler = null)
+    {
+        _artFolder = artFolder;
+        _http = new HttpClient(handler ?? new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(20) };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"RichEMU/{version}");
+    }
+
+    public string ArtPath(string gameId, ArtKind kind) => Path.Combine(_artFolder, gameId, kind.ToString().ToLowerInvariant() + ".png");
+
+    /// <summary>The best picture already on disk, or null if the app should draw its own tile.</summary>
+    public string? BestArt(string gameId)
+    {
+        string[] choices = [Path.Combine(_artFolder, gameId, "custom.png"), ArtPath(gameId, ArtKind.Box), Path.Combine(_artFolder, gameId, "icon.png"), ArtPath(gameId, ArtKind.Title)];
+        return choices.FirstOrDefault(File.Exists);
+    }
+
+    public void SetCustomArt(string gameId, byte[] image) => AtomicFile.Write(Path.Combine(_artFolder, gameId, "custom.png"), image);
+
+    /// <summary>Forgets earlier "not found" answers, for when a match was corrected.</summary>
+    public void Forget(string gameId)
+    {
+        string folder = Path.Combine(_artFolder, gameId);
+        foreach (var kind in Enum.GetValues<ArtKind>())
+        {
+            File.Delete(ArtPath(gameId, kind));
+            File.Delete(Path.Combine(folder, kind + ".none"));
+        }
+    }
+
+    /// <summary>Fills in whatever is missing. Returns false if the network could not be reached.</summary>
+    public async Task<bool> FetchAsync(Game game, LibraryDb db, CancellationToken cancel)
+    {
+        bool online = true;
+        foreach (var kind in Enum.GetValues<ArtKind>()) online &= await FetchArtAsync(game, kind, cancel);
+        if (game.Description.Length == 0 && game.DescriptionSource.Length == 0)
+        {
+            var (reached, text, source) = await FindDescriptionAsync(game.Title, cancel);
+            online &= reached;
+            if (reached) db.SetDescription(game.Id, text, text.Length > 0 ? source : "none");
+        }
+        return online;
+    }
+
+    private async Task<bool> FetchArtAsync(Game game, ArtKind kind, CancellationToken cancel)
+    {
+        string path = ArtPath(game.Id, kind), none = Path.Combine(_artFolder, game.Id, kind + ".none");
+        if (File.Exists(path) || game.DatabaseName.Length == 0) return true;
+        if (File.Exists(none) && DateTime.UtcNow - File.GetLastWriteTimeUtc(none) < RetryMissingAfter) return true;
+        string folder = kind switch { ArtKind.Box => "Named_Boxarts", ArtKind.Title => "Named_Titles", _ => "Named_Snaps" };
+        foreach (string name in ArtNames(game.DatabaseName))
+        {
+            string url = $"https://thumbnails.libretro.com/{Uri.EscapeDataString(ThumbnailFolders[game.System])}/{folder}/{Uri.EscapeDataString(name)}.png";
+            var (reached, data) = await GetAsync(url, cancel);
+            if (!reached) return false;
+            // A few entries in the collection are text pointers rather than pictures.
+            if (data is null || !IsPng(data)) continue;
+            AtomicFile.Write(path, data);
+            return true;
+        }
+        AtomicFile.Write(none, []);
+        return true;
+    }
+
+    private static bool IsPng(byte[] data) => data.Length > 8 && data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G';
+
+    /// <summary>The exact name first, then the same game without revision tags, then other regions.</summary>
+    public static IEnumerable<string> ArtNames(string databaseName)
+    {
+        string Escape(string name) => Forbidden().Replace(name, "_");
+        var names = new List<string> { databaseName };
+        int tags = databaseName.IndexOf(" (", StringComparison.Ordinal);
+        if (tags > 0)
+        {
+            string title = databaseName[..tags];
+            var region = FirstTag().Match(databaseName);
+            if (region.Success) names.Add($"{title} ({region.Groups[1].Value})");
+            names.AddRange(Regions.Select(r => $"{title} ({r})"));
+        }
+        return names.Select(Escape).Distinct();
+    }
+
+    public async Task<(bool Reached, string Text, string Source)> FindDescriptionAsync(string title, CancellationToken cancel)
+    {
+        foreach (string page in new[] { title, $"{title} (video game)" })
+        {
+            string url = "https://en.wikipedia.org/api/rest_v1/page/summary/" + Uri.EscapeDataString(page.Replace(' ', '_'));
+            var (reached, data) = await GetAsync(url, cancel);
+            if (!reached) return (false, "", "");
+            if (data is null) continue;
+            try
+            {
+                using var json = JsonDocument.Parse(data);
+                string Text(string name) => json.RootElement.TryGetProperty(name, out var v) ? v.GetString() ?? "" : "";
+                if (!Text("description").Contains("video game", StringComparison.OrdinalIgnoreCase) || Text("extract").Length == 0) continue;
+                return (true, Text("extract"), $"Wikipedia, \"{Text("title")}\", CC BY-SA 4.0");
+            }
+            catch (JsonException) { }
+        }
+        return (true, "", "");
+    }
+
+    /// <summary>Data is null if the page doesn't exist. Reached is false if the network or site failed, so it's worth trying later.</summary>
+    private async Task<(bool Reached, byte[]? Data)> GetAsync(string url, CancellationToken cancel)
+    {
+        await _slots.WaitAsync(cancel);
+        try
+        {
+            using var response = await _http.GetAsync(url, cancel);
+            if (response.StatusCode is HttpStatusCode.NotFound) return (true, null);
+            return response.IsSuccessStatusCode ? (true, await response.Content.ReadAsByteArrayAsync(cancel)) : (false, null);
+        }
+        catch (HttpRequestException) { return (false, null); }
+        catch (TaskCanceledException) when (!cancel.IsCancellationRequested) { return (false, null); }
+        finally { _slots.Release(); }
+    }
+
+    public void Dispose() { _http.Dispose(); _slots.Dispose(); }
+
+    [GeneratedRegex("[&*/:`<>?\\\\|\"]")] private static partial Regex Forbidden();
+    [GeneratedRegex(@"\(([^)]*)\)")] private static partial Regex FirstTag();
+}
