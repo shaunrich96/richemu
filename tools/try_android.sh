@@ -56,6 +56,7 @@ for name in Nes Snes Genesis GameBoy Gba Ds Ps1 Psp Dreamcast GameCube Saturn; d
 done
 
 echo "== by hand: buttons on the screen, the menu, turning the phone, leaving and coming back"
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
 prepare "RICHEMU_APP_SCRIPT=2500:play Gba"
 open > /dev/null; sleep 12; screen hand-1-game
 size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); w=${size%x*} h=${size#*x}
@@ -63,12 +64,15 @@ adb shell input swipe $((w * 89 / 100)) $((h * 80 / 100)) $((w * 89 / 100)) $((h
 adb shell input keyevent BACK; sleep 2; screen hand-3-menu
 adb shell input keyevent BACK; sleep 2
 adb shell cmd window user-rotation lock 1; sleep 4; screen hand-4-turned
-adb shell input keyevent HOME; sleep 3
-adb shell pidof $app:game > /dev/null || fail "the game did not survive going to the home screen"
+adb shell am start -a android.settings.SETTINGS > /dev/null; sleep 3
+adb shell dumpsys activity activities | grep topResumedActivity | grep -q $app && fail "the game did not make way for another app"
+adb shell pidof $app:game > /dev/null || fail "the game did not survive going to another app"
 adb shell am start -n $app/.StartActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null; sleep 4; screen hand-5-back
+# The green line of the pause menu. Pausing is also what saves everything, as Android may end an app that isn't in front.
+python3 -c "from PIL import Image; i = Image.open('shots/hand-5-back.png').convert('RGB').resize((200, 200)); raise SystemExit(sum(g > 200 and r < 100 and b < 80 for r, g, b in i.getdata()) < 200)" || fail "the game was not paused while another app was open"
 adb shell dumpsys activity activities | grep -E "topResumedActivity|Hist +#" | tr -s ' ' | cut -c1-140
 adb shell dumpsys activity activities | grep topResumedActivity | grep -q GameActivity || fail "coming back did not show the game"
-adb shell input keyevent BACK; sleep 2; screen hand-6-menu-turned
+adb shell input keyevent BACK; sleep 2; screen hand-6-resumed
 adb shell cmd window user-rotation lock 0; sleep 3
 adb shell kill $(adb shell pidof $app:game); sleep 4; screen hand-7-library
 adb shell dumpsys activity activities | grep topResumedActivity | grep -q MainActivity || fail "the library did not return after a game"
