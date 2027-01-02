@@ -26,6 +26,14 @@ No other console needs a BIOS file; a real PlayStation, Saturn or Dreamcast one 
 
 PS Vita games have to be `.vpk` or `.zip` files, and can only be saved inside the game. PlayStation 3 games can be a decrypted `.iso`, an encrypted one with its `.dkey` file next to it, a folder as on the disc, or a `.pkg` with its `.rap` file next to it; they too can only be saved inside the game, and need a fast computer. See `docs/superpowers/specs` for the design.
 
+Games can stay packed in `.zip` or `.7z` files. Cartridge games start straight away. A disc is unpacked the first time it is played, and the copy is
+kept in RichEMU's own folder so that the next start is quick; once those copies take more than 30 GB, the ones played longest ago are removed. Files locked with a password, and discs that are a
+folder of files rather than an image, can't be played packed.
+
+## The library
+**Sort by** orders every shelf by title, when you last played, when a game was added, play time, release date or console. **New collection** makes a shelf of your own;
+choose a game and then **Collections** to put it there. Deleting a collection never deletes its games.
+
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses
 **Play with someone nearby**; the others choose **Join a nearby game**. RichEMU finds devices on the same network, and on Windows also devices within

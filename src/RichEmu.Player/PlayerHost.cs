@@ -46,6 +46,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private AppSettings _settings;
     private DiscordPresence? _discord;
     private readonly CoopSession? _coop;
+    private readonly string _gamePath; // the game itself, or the unpacked copy of a packed disc
 
     private SDL_Window* _window;
     private SDL_Renderer* _renderer;
@@ -62,7 +63,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private (int Menu, int Toasts, int Pressed, string? Prompt) _drawn = (-1, 0, 0, null);
     private double _playedSeconds;
 
-    private PlayerHost(PlayRequest request)
+    private PlayerHost(PlayRequest request, string gamePath)
     {
         (_request, _game) = (request, request.Game);
         _ownSettings = new GameSettingsStore(request.Paths.GameSettings);
@@ -93,7 +94,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
         bool visiting = request.Coop is { IsHost: false }; // in someone else's game, whose progress is theirs
         byte[] save = visiting ? [] : _saves.Read(_game.Id);
-        string file = RomIdentifier.ForEngine(_game.Path, _game.System, _game.Id, request.Paths.Cache);
+        _gamePath = gamePath;
+        string file = RomIdentifier.ForEngine(gamePath, _game.System, _game.Id, request.Paths.Cache);
         core.Load(file, new CorePaths(CoreFactory.ResourceFolder, _game.System == SystemId.Psp ? request.Paths.PspMemoryStick : request.Paths.EngineFiles, request.Paths.Bios), save);
         _core = core;
         _autoSaver = new AutoSaver(visiting ? () => [] : _core.GetSave, data => _saves.Write(_game.Id, data), visiting ? [] : save.Length > 0 ? save : _core.GetSave());
@@ -116,10 +118,11 @@ public sealed unsafe partial class PlayerHost : IDisposable
             return "The display could not be opened. " + SDL_GetError();
         try
         {
-            using var host = new PlayerHost(request);
+            using var host = new PlayerHost(request, Unpack(request));
             host.Loop();
             return null;
         }
+        catch (OperationCanceledException) { return null; } // the player didn't want to wait for it to unpack
         catch (EmulationException e) { return e.Message; }
         catch (Exception e) { return $"{request.Game.Title} had to close because of an unexpected problem. {e.Message}"; }
         finally { SynchronizationContext.SetSynchronizationContext(context); SDL_Quit(); only.ReleaseMutex(); }
