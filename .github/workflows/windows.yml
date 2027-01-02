@@ -24,6 +24,8 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
     steps:
+      # Git for Windows would change line endings in the patches but not in all of the sources that they apply to.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - name: Fetch engine sources
         shell: bash
@@ -123,6 +125,8 @@ jobs:
         run: |
           git config --global --add safe.directory '*'
           git submodule update --init --depth 1 third_party/xemu
+          # xemu's build downloads its sound processor with curl.
+          command -v curl || (apt-get update -q && apt-get install -qy --no-install-recommends curl ca-certificates)
       - id: cache
         uses: actions/cache@v4
         with:
