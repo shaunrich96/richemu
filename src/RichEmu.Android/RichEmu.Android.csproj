@@ -12,8 +12,9 @@
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <!-- Android only installs an update if this number went up. CI sets it. -->
     <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
-    <!-- Phones are all arm64. android-x64 is for the emulated phone that the checks run on. -->
-    <RuntimeIdentifiers Condition="'$(RuntimeIdentifiers)' == ''">android-arm64</RuntimeIdentifiers>
+    <!-- Phones are all arm64. android-x64 is for the emulated phone that the checks run on. A name of our own, because RuntimeIdentifiers on the command line would change the projects below too. -->
+    <RuntimeIdentifiers>$(Phone)</RuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(Phone)' == ''">android-arm64</RuntimeIdentifiers>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <!-- The code shared with the desktop is held to all warnings there; here Android's version checks would only repeat themselves. -->

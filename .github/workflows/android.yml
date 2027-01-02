@@ -118,6 +118,8 @@ jobs:
       - name: Build
         id: build
         run: |
+          # The runner also has newer SDKs.
+          echo '{ "sdk": { "version": "10.0.100", "rollForward": "latestFeature" } }' > global.json
           dotnet workload install android
           tools/pack_android.sh ${{ matrix.rid }}
           base=$(sed -n 's:.*<Version>\([0-9]*\.[0-9]*\)\..*:\1:p' Directory.Build.props)
@@ -130,7 +132,7 @@ jobs:
             sign=(-p:AndroidKeyStore=true "-p:AndroidSigningKeyStore=$RUNNER_TEMP/richemu.keystore" -p:AndroidSigningKeyAlias=richemu -p:AndroidSigningStorePass=env:KEYSTORE_PASSWORD -p:AndroidSigningKeyPass=env:KEYSTORE_PASSWORD -p:PublishedCopy=true)
             echo "signed=true" >> $GITHUB_OUTPUT
           fi
-          dotnet publish src/RichEmu.Android -c Release -p:RuntimeIdentifiers=${{ matrix.rid }} -p:Version=$version -p:ApplicationVersion=${{ github.run_number }} "${sign[@]}" -o out
+          dotnet publish src/RichEmu.Android -c Release -p:Phone=${{ matrix.rid }} -p:Version=$version -p:ApplicationVersion=${{ github.run_number }} "${sign[@]}" -o out
           mkdir dist; cp out/*-Signed.apk dist/RichEMU-$version.apk; ls -l out dist
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner verify --print-certs dist/*.apk
       - uses: actions/upload-artifact@v4
