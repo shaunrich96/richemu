@@ -15,6 +15,12 @@ public class GameActivity : SDLActivity
 
     protected override string[] GetLibraries() => ["SDL3"];
 
+    protected override void OnPause()
+    {
+        PlayerHost.Leave();
+        base.OnPause();
+    }
+
     /// <summary>Runs on a thread of its own. The screen closes when this returns.</summary>
     protected override void Main()
     {

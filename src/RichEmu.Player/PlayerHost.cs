@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Diagnostics;
 using RichEmu.Achievements;
 using RichEmu.Coop;
@@ -168,21 +167,25 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _clock.Restart(); // loading can take a few seconds the first time graphics are prepared
         SynchronizationContext.SetSynchronizationContext(_context);
         OpenWindow();
-        _watching = this;
-        _thread = Environment.CurrentManagedThreadId;
-        SDL_AddEventWatch(&Watch, 0);
+        _running = this;
         if (_coop is { IsHost: false }) _achievementsProblem = "Trophies are only earned in games you host yourself.";
         else StartAchievements();
         if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System), FindBoxArt);
         if (_request.Notice is { } notice) Show(notice.Title, notice.Text, null);
         while (!_quit)
         {
+            if (_leaving)
+            {
+                _leaving = false;
+                if (_menu.IsOpen) _autoSaver.Flush(); else Pause();
+                _left.Set();
+            }
             var now = _clock.Elapsed;
             SDL_Event e;
             while (SDL_PollEvent(&e))
             {
                 if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) RequestQuit();
-                // Alt+Tab and the like: don't let a game run on while the player is elsewhere. Android also takes the focus away for a moment as a game opens; leaving it is seen in Watch.
+                // Alt+Tab and the like: don't let a game run on while the player is elsewhere. Android also takes the focus away for a moment as a game opens; leaving it calls Leave.
                 if (!OperatingSystem.IsAndroid() && e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
                 if (e.Type is SDL_EventType.SDL_EVENT_RENDER_TARGETS_RESET or SDL_EventType.SDL_EVENT_RENDER_DEVICE_RESET) _filter?.Dispose();
                 if (e.Type == SDL_EventType.SDL_EVENT_RENDER_DEVICE_RESET) ForgetPictures();
@@ -517,26 +520,25 @@ public sealed unsafe partial class PlayerHost : IDisposable
         SDL_DestroySurface(surface);
     }
 
-    private static PlayerHost? _watching;
-    private int _thread;
+    private static volatile PlayerHost? _running;
+    private readonly ManualResetEventSlim _left = new();
+    private volatile bool _leaving;
 
-    /// <summary>SDL tells of some things only here, while it collects events, and never in the loop.</summary>
-    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static SDLBool Watch(nint _, SDL_Event* e)
+    /// <summary>
+    /// Pauses the game and saves everything, as Android may end the app at any time once another one is in front. Called from Android's own thread, and waits a moment for the
+    /// game's to do it. SDL has an event for this too, but the game's thread can be stuck on a screen that is already gone by then, and SDL drops the event if the player comes back.
+    /// </summary>
+    public static void Leave()
     {
-        // Android may end the app at any time after this, so everything is saved now.
-        if (e->Type == SDL_EventType.SDL_EVENT_WILL_ENTER_BACKGROUND && _watching is { } host && host._thread == Environment.CurrentManagedThreadId)
-        {
-            try { if (host._menu.IsOpen) host._autoSaver.Flush(); else host.Pause(); }
-            catch (Exception problem) { Console.Error.WriteLine(problem); } // nothing may be thrown through SDL
-        }
-        return true;
+        if (_running is not { } host) return;
+        host._left.Reset();
+        host._leaving = true;
+        host._left.Wait(1500);
     }
 
     public void Dispose()
     {
-        SDL_RemoveEventWatch(&Watch, 0);
-        _watching = null;
+        _running = null;
         EndRecording();
         _coop?.Dispose();
         _discord?.Dispose();
