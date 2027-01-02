@@ -185,6 +185,28 @@ public sealed class CartridgeTests : IDisposable
         Assert.Equal(1000, BinaryPrimitives.ReadInt32BigEndian(result));
     }
 
+    /// <summary>
+    /// Our own N64 program never leaves the cartridge's boot area, where ares runs code the slow way. Real games start with
+    /// Nintendo's boot code and run from main memory, where ares translates them. RICHEMU_N64_PROGRAM names a program that does the same.
+    /// </summary>
+    [Theory, InlineData("SD"), InlineData("HD")]
+    public void An_N64_program_that_starts_like_a_real_game_shows_its_picture(string quality)
+    {
+        if (Environment.GetEnvironmentVariable("RICHEMU_N64_PROGRAM") is not { Length: > 0 } file) return;
+        // The boot code reads a little past the end of this one, where real cartridges still have data.
+        byte[] data = File.ReadAllBytes(file);
+        Array.Resize(ref data, 8 << 20);
+        using var core = (NativeCore)CoreFactory.Create(SystemId.N64);
+        core.SetOption("n64_boot_check", "true");
+        core.SetOption("n64_quality", quality);
+        core.Load(_folder.File("program.v64", data), new CorePaths(CoreFactory.ResourceFolder, _folder.Path), default);
+        core.Run(150);
+        var pixels = core.Video.Pixels;
+        int lit = 0;
+        foreach (uint pixel in pixels) if ((pixel & 0xFFFFFF) != 0) lit++;
+        Assert.True(lit > pixels.Length / 2, $"{lit} of {pixels.Length} dots are lit");
+    }
+
     [Fact]
     public void A_Saturn_BIOS_that_the_person_supplies_is_used_instead_of_ours()
     {
