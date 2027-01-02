@@ -43,6 +43,9 @@ public static class Device
         return $"{game.Title} is on your desktop";
     }
 
+    /// <summary>A text as this kind of device should say it.</summary>
+    public static string Word(string text) => text;
+
     /// <summary>Where the licenses are, if the person can't simply open the app's folder.</summary>
     public static string? LicenseFolder => null;
 

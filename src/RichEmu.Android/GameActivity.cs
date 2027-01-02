@@ -10,7 +10,7 @@ namespace RichEmu.App;
 [Activity(Name = "io.github.shaunrich96.richemu.GameActivity", Exported = false, Process = ProcessName, Theme = "@style/RichEmu.Game", LaunchMode = LaunchMode.SingleTop, ScreenOrientation = ScreenOrientation.FullUser, ConfigurationChanges = MainActivity.Everything)]
 public class GameActivity : SDLActivity
 {
-    public new const string ProcessName = ":game";
+    public const string ProcessName = ":game";
     public const string Arguments = "arguments";
 
     protected override string[] GetLibraries() => ["SDL3"];

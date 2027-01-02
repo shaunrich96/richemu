@@ -54,6 +54,9 @@ public static class Device
         return null; // Android asks where it should go
     }
 
+    public static string Word(string text) => text.Replace("all your PCs", "all your devices").Replace("each PC", "each device").Replace("more than one PC", "more than one device")
+        .Replace("this PC", "this phone").Replace("this computer", "this phone").Replace("graphics card", "graphics chip");
+
     public static string? LicenseFolder => Phone.Licenses;
 
     public static void OpenFolder(string folder) => throw new IOException("Android has no window for folders.");

@@ -203,6 +203,8 @@ public sealed unsafe class NativeCore : IEmulatorCore
     private EmulationException Error()
     {
         var message = Marshal.PtrToStringUTF8((nint)_lastError());
+        // The engines speak of PCs.
+        if (OperatingSystem.IsAndroid() && message?.IndexOf(" games need a graphics card") is > 0 and var end) message = message[..end] + " games need a graphics chip with good Vulkan support, which this phone doesn't seem to have.";
         return new EmulationException(string.IsNullOrEmpty(message) ? "The engine reported an unknown error." : message);
     }
 

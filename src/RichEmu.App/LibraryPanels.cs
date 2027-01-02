@@ -51,7 +51,7 @@ public sealed partial class LibraryView
         if (_focusBeforeOverlay is Visual { IsEffectivelyVisible: true } && _focusBeforeOverlay is not GameTile) _focusBeforeOverlay.Focus(NavigationMethod.Directional); else FocusSelected();
     }
 
-    private TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 16, LineHeight = 22, Foreground = Brush(Look.Soft) };
+    private TextBlock Note(string text) => new() { Text = Device.Word(text), TextWrapping = TextWrapping.Wrap, FontSize = 16, LineHeight = 22, Foreground = Brush(Look.Soft) };
     private static TextBlock Head(string text) => new() { Text = text, FontSize = 22, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 14, 0, 0) };
 
     private static Control Field(string label, Control input)
@@ -285,7 +285,7 @@ public sealed partial class LibraryView
                     for (int i = 0; i < 300 && !this.GetVisualDescendants().OfType<Button>().Any(b => b.IsEnabled && Named(b, parts[1])); i++) await Task.Delay(100);
                     break;
                 case "words": File.WriteAllLines(parts[1], this.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")); break;
-                case "play": Play(_all.First(g => g.Title == parts[1])); break;
+                case "play": Play(_all.First(g => g.Title == parts[1] || Path.GetFileNameWithoutExtension(g.Path) == parts[1])); break;
                 case "text": _search.Text = parts[1]; break;
                 case "type": ((TextBox)FocusManager!.GetFocusedElement()!).Text = parts[1]; break;
                 case "sort": _orderBox.SelectedItem = parts[1]; break;

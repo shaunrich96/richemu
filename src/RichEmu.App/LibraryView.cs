@@ -289,7 +289,7 @@ public sealed partial class LibraryView : UserControl
 
     private static Button Flat(string name, object content, Action action)
     {
-        var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = name == "play" ? HorizontalAlignment.Center : HorizontalAlignment.Stretch };
+        var button = new Button { Content = content is string text ? Device.Word(text) : content, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = name == "play" ? HorizontalAlignment.Center : HorizontalAlignment.Stretch };
         if (name == "play") { button.FontSize = 20; button.FontWeight = FontWeight.Bold; }
         button.Classes.Add(name);
         button.Click += (_, _) => action();

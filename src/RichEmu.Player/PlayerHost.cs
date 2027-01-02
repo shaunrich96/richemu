@@ -376,7 +376,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (Early > 0 && _response.TooSlow(took.TotalSeconds / length, Early))
             {
                 ApplyResponse();
-                Show("Button response was lowered for this game", "This computer isn't fast enough for it here.", null);
+                Show("Button response was lowered for this game", "This device isn't fast enough for it here.", null);
             }
             start = Stopwatch.GetTimestamp();
             _achievements?.DoFrame();
