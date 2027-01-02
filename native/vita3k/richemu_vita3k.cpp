@@ -150,10 +150,10 @@ void installFirmware(const files::path& folder) {
     for(auto& entry : files::directory_iterator(place, problem)) {
       auto extension = text(entry.path().extension());
       std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-      char mark[5] = {};
-      if(extension != ".pup") continue;
-      std::ifstream(entry.path(), std::ios::binary).read(mark, 5);
-      if(!std::memcmp(mark, "SCEUF", 5)) found.push_back(entry.path());
+      char mark[8] = {};
+      if(extension != ".pup") continue; // the PlayStation 3's ends the same, and its mark in 0
+      std::ifstream(entry.path(), std::ios::binary).read(mark, 8);
+      if(!std::memcmp(mark, "SCEUF\0\0\1", 8)) found.push_back(entry.path());
     }
   std::sort(found.begin(), found.end());
   for(auto& file : found) {

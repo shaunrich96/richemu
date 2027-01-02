@@ -29,7 +29,7 @@ public sealed class ControlsMenu(MappingStore mappings, PadManager pads, Menu me
     /// <summary>How many controllers each console takes.</summary>
     private int Players => System switch
     {
-        SystemId.N64 or SystemId.Dreamcast or SystemId.GameCube or SystemId.Xbox => 4,
+        SystemId.N64 or SystemId.Dreamcast or SystemId.GameCube or SystemId.Xbox or SystemId.Ps3 => 4,
         SystemId.Psp or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds or SystemId.Vita => 1, _ => 2,
      };
 

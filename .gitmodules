@@ -42,3 +42,11 @@
 	path = third_party/vita3k
 	url = https://github.com/Vita3K/Vita3K
 	shallow = true
+[submodule "third_party/pcsx2"]
+	path = third_party/pcsx2
+	url = https://github.com/PCSX2/pcsx2
+	shallow = true
+[submodule "third_party/rpcs3"]
+	path = third_party/rpcs3
+	url = https://github.com/RPCS3/rpcs3
+	shallow = true

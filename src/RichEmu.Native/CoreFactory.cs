@@ -25,6 +25,8 @@ public static class CoreFactory
         SystemId.GameCube => "richemu_dolphin",
         SystemId.Xbox => "richemu_xemu",
         SystemId.Vita => "richemu_vita3k",
+        SystemId.Ps2 => "richemu_pcsx2",
+        SystemId.Ps3 => "richemu_rpcs3",
         _ => "richemu_ares",
     });
 

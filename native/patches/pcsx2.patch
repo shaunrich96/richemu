@@ -1,0 +1,284 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b0c3945..ed92280 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -48,6 +48,12 @@ add_subdirectory(common)
+ # make pcsx2
+ add_subdirectory(pcsx2)
+ 
++# RichEMU takes the place of the programs below.
++if(RICHEMU_NATIVE_DIR)
++	include(${RICHEMU_NATIVE_DIR}/pcsx2/engine.cmake)
++	return()
++endif()
++
+ if(ENABLE_QT_UI)
+ 	add_subdirectory(pcsx2-qt)
+ endif()
+diff --git a/cmake/FindShaderc.cmake b/cmake/FindShaderc.cmake
+index 760184a..a4e22cc 100644
+--- a/cmake/FindShaderc.cmake
++++ b/cmake/FindShaderc.cmake
+@@ -11,7 +11,7 @@ find_path(
+ 
+ find_library(
+     SHADERC_LIBRARY
+-    NAMES shaderc_shared.1 shaderc_shared
++    NAMES shaderc_combined
+     PATHS ${ADDITIONAL_LIBRARY_PATHS} ${SHADERC_PATH_LIB}
+ )
+ 
+@@ -24,7 +24,6 @@ if(SHADERC_FOUND)
+     set_target_properties(Shaderc::shaderc_shared PROPERTIES
+         IMPORTED_LOCATION ${SHADERC_LIBRARY}
+         INTERFACE_INCLUDE_DIRECTORIES ${SHADERC_INCLUDE_DIR}
+-        INTERFACE_COMPILE_DEFINITIONS "SHADERC_SHAREDLIB"
+     )
+ endif()
+ 
+diff --git a/common/Linux/LnxHostSys.cpp b/common/Linux/LnxHostSys.cpp
+index 523e6ea..a201b04 100644
+--- a/common/Linux/LnxHostSys.cpp
++++ b/common/Linux/LnxHostSys.cpp
+@@ -320,7 +320,8 @@ void PageFaultHandler::SignalHandler(int sig, siginfo_t* info, void* ctx)
+ bool PageFaultHandler::Install(Error* error)
+ {
+ 	std::unique_lock lock(s_exception_handler_mutex);
+-	pxAssertRel(!s_installed, "Page fault handler has already been installed.");
++	if (s_installed)
++		return true; // from the game before
+ 
+ 	struct sigaction sa;
+ 
+diff --git a/common/Windows/WinHostSys.cpp b/common/Windows/WinHostSys.cpp
+index 90c2305..007d9e2 100644
+--- a/common/Windows/WinHostSys.cpp
++++ b/common/Windows/WinHostSys.cpp
+@@ -345,7 +345,8 @@ LONG PageFaultHandler::ExceptionHandler(PEXCEPTION_POINTERS exi)
+ bool PageFaultHandler::Install(Error* error)
+ {
+ 	std::unique_lock lock(s_exception_handler_mutex);
+-	pxAssertRel(!s_installed, "Page fault handler has already been installed.");
++	if (s_installed)
++		return true; // from the game before
+ 
+ 	PVOID handle = AddVectoredExceptionHandler(1, ExceptionHandler);
+ 	if (!handle)
+diff --git a/pcsx2/GS/Renderers/Common/GSRenderer.cpp b/pcsx2/GS/Renderers/Common/GSRenderer.cpp
+index 1d77040..fe141ee 100644
+--- a/pcsx2/GS/Renderers/Common/GSRenderer.cpp
++++ b/pcsx2/GS/Renderers/Common/GSRenderer.cpp
+@@ -577,6 +577,55 @@ void GSRenderer::EndPresentFrame()
+ 	ImGuiManager::NewFrame();
+ }
+ 
++void GSRenderer::CopyHostPicture(GSTexture* current)
++{
++	m_host_picture ^= 1;
++	HostPicture& picture = m_host_pictures[m_host_picture];
++	picture.waiting = true;
++	picture.rect = GSVector4i::zero();
++	if (!current)
++		return;
++
++	const GSVector4i src_rect(CalculateDrawSrcRect(current, m_real_size));
++	const GSVector4i rect(0, 0, src_rect.width(), src_rect.height());
++	GSTexture* rt = rect.rempty() ? nullptr : g_gs_device->CreateRenderTarget(rect.z, rect.w, GSTexture::Format::Color, false);
++	if (!rt)
++		return;
++
++	if (!picture.download || picture.download->GetWidth() != static_cast<u32>(rect.z) || picture.download->GetHeight() != static_cast<u32>(rect.w))
++		picture.download = g_gs_device->CreateDownloadTexture(rect.z, rect.w, GSTexture::Format::Color);
++	if (picture.download)
++	{
++		g_gs_device->StretchRect(current, GSVector4(src_rect) / GSVector4(current->GetSize()).xyxy(), rt, GSVector4(rect),
++			ShaderConvert::TRANSPARENCY_FILTER, Nearest);
++		picture.download->CopyFromTexture(rect, rt, rect, 0);
++		picture.rect = rect;
++		picture.aspect = GetCurrentAspectRatioFloat(GetVideoMode() == GSVideoMode::SDTV_480P);
++	}
++	g_gs_device->Recycle(rt);
++}
++
++void GSRenderer::DeliverHostPicture()
++{
++	HostPicture& picture = m_host_pictures[m_host_picture ^ 1];
++	if (!std::exchange(picture.waiting, false))
++		return;
++
++	if (picture.rect.rempty())
++	{
++		Host::OnPicture(nullptr, 0, 0, 0, 0.0f);
++		return;
++	}
++
++	if (picture.download->NeedsFlush())
++		picture.download->Flush();
++	if (picture.download->Map(picture.rect))
++	{
++		Host::OnPicture(picture.download->GetMapPointer(), picture.download->GetMapPitch(), picture.rect.z, picture.rect.w, picture.aspect);
++		picture.download->Unmap();
++	}
++}
++
+ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
+ {
+ 	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
+@@ -687,6 +736,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
+ 			}
+ 		}
+ 
++		CopyHostPicture(blank_frame ? nullptr : current);
++
+ 		if (BeginPresentFrame(false))
+ 		{
+ 			if (current && !blank_frame)
+@@ -705,6 +756,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
+ 			PerformanceMetrics::OnGPUPresent(gpu_time, gpu_stats.vs_invocations, gpu_stats.ps_invocations);
+ 		}
+ 
++		DeliverHostPicture();
++
+ 		PerformanceMetrics::Update(registers_written, fb_sprite_frame, false);
+ 	}
+ 
+diff --git a/pcsx2/GS/Renderers/Common/GSRenderer.h b/pcsx2/GS/Renderers/Common/GSRenderer.h
+index 5f6f8d4..cde1a44 100644
+--- a/pcsx2/GS/Renderers/Common/GSRenderer.h
++++ b/pcsx2/GS/Renderers/Common/GSRenderer.h
+@@ -4,6 +4,7 @@
+ #pragma once
+ 
+ #include "GS/GSState.h"
++#include <array>
+ #include <memory>
+ #include <string>
+ 
+@@ -40,6 +41,19 @@ public:
+ 
+ 	virtual void UpdateRenderFixes();
+ 
++	// RichEMU: each picture is copied out on the graphics card and read a frame later, so the card is never waited for.
++	struct HostPicture
++	{
++		std::unique_ptr<GSDownloadTexture> download;
++		GSVector4i rect{};
++		float aspect = 0.0f;
++		bool waiting = false;
++	};
++	std::array<HostPicture, 2> m_host_pictures;
++	u32 m_host_picture = 0;
++	void CopyHostPicture(GSTexture* current);
++	void DeliverHostPicture();
++
+ 	virtual void VSync(u32 field, bool registers_written, bool idle_frame);
+ 	virtual bool CanUpscale() { return false; }
+ 	virtual float GetUpscaleMultiplier() { return 1.0f; }
+diff --git a/pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp b/pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp
+index 5f8b2ba..56a7cb1 100644
+--- a/pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp
++++ b/pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp
+@@ -123,7 +123,6 @@ namespace dyn_shaderc
+ 	static bool Open();
+ 	static void Close();
+ 
+-	static DynamicLibrary s_library;
+ 	static shaderc_compiler_t s_compiler = nullptr;
+ 
+ #define ADD_FUNC(F) static decltype(&::F) F;
+@@ -132,33 +131,13 @@ namespace dyn_shaderc
+ 
+ } // namespace dyn_shaderc
+ 
++// RichEMU: shaderc is linked in rather than loaded from a file.
+ bool dyn_shaderc::Open()
+ {
+-	if (s_library.IsOpen())
++	if (s_compiler)
+ 		return true;
+ 
+-	Error error;
+-
+-#ifdef _WIN32
+-	const std::string libname = DynamicLibrary::GetVersionedFilename("shaderc_shared");
+-#else
+-	// Use versioned, bundle post-processing adds it..
+-	const std::string libname = DynamicLibrary::GetVersionedFilename("shaderc_shared", 1);
+-#endif
+-	if (!s_library.Open(libname.c_str(), &error))
+-	{
+-		ERROR_LOG("Failed to load shaderc: {}", error.GetDescription());
+-		return false;
+-	}
+-
+-#define LOAD_FUNC(F) \
+-	if (!s_library.GetSymbol(#F, &F)) \
+-	{ \
+-		ERROR_LOG("Failed to find function {}", #F); \
+-		Close(); \
+-		return false; \
+-	}
+-
++#define LOAD_FUNC(F) F = &::F;
+ 	SHADERC_FUNCTIONS(LOAD_FUNC)
+ #undef LOAD_FUNC
+ 
+@@ -185,8 +164,6 @@ void dyn_shaderc::Close()
+ #define UNLOAD_FUNC(F) F = nullptr;
+ 	SHADERC_FUNCTIONS(UNLOAD_FUNC)
+ #undef UNLOAD_FUNC
+-
+-	s_library.Close();
+ }
+ 
+ #undef SHADERC_FUNCTIONS
+diff --git a/pcsx2/Host.h b/pcsx2/Host.h
+index a487ffe..a4f0dae 100644
+--- a/pcsx2/Host.h
++++ b/pcsx2/Host.h
+@@ -22,6 +22,12 @@ class SettingsInterface;
+ 
+ namespace Host
+ {
++	// RichEMU: what a game shows and plays, and how it shakes the pads, is handed over through these.
++	// Pixels are RGBA, without the border. They come from the graphics thread, one frame late.
++	void OnPicture(const u8* pixels, u32 pitch, u32 width, u32 height, float aspect);
++	void OnSound(const float* stereo, u32 frames, u32 sample_rate);
++	void OnVibration(u32 pad, float large, float small);
++
+ 	/// Typical durations for OSD messages.
+ 	static constexpr float OSD_CRITICAL_ERROR_DURATION = 20.0f;
+ 	static constexpr float OSD_ERROR_DURATION = 15.0f;
+diff --git a/pcsx2/Input/InputManager.cpp b/pcsx2/Input/InputManager.cpp
+index 813b6da..521f1bc 100644
+--- a/pcsx2/Input/InputManager.cpp
++++ b/pcsx2/Input/InputManager.cpp
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: GPL-3.0+
+ 
+ #include "ImGui/ImGuiManager.h"
++#include "Host.h"
+ #include "Input/InputManager.h"
+ #include "Input/InputSource.h"
+ #include "SIO/Pad/Pad.h"
+@@ -1465,6 +1466,7 @@ void InputManager::SetUSBVibrationIntensity(u32 port, float large_or_single_moto
+ 
+ void InputManager::SetPadVibrationIntensity(u32 pad_index, float large_or_single_motor_intensity, float small_motor_intensity)
+ {
++	Host::OnVibration(pad_index, large_or_single_motor_intensity, small_motor_intensity);
+ 	for (PadVibrationBinding& pad : s_pad_vibration_array)
+ 	{
+ 		if (pad.pad_index != pad_index)
+diff --git a/pcsx2/SPU2/spu2.cpp b/pcsx2/SPU2/spu2.cpp
+index 2c7a5f8..ca87c9a 100644
+--- a/pcsx2/SPU2/spu2.cpp
++++ b/pcsx2/SPU2/spu2.cpp
+@@ -529,7 +529,7 @@ __forceinline void spu2Output(StereoOut32 out)
+ 	{
+ 		s_current_chunk_pos = 0;
+ 
+-		s_output_stream->WriteChunk(s_current_chunk.data());
++		Host::OnSound(s_current_chunk.data(), AudioStream::CHUNK_SIZE, s_output_stream->GetSampleRate());
+ 
+ 		if (SPU2::IsAudioCaptureActive()) [[unlikely]]
+ 			GSCapture::DeliverAudioPacket(s_current_chunk.data());

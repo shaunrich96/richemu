@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Builds a RichEMU engine library from the pinned sources plus our patches.
 
-usage: build.py ares|ppsspp|mgba|melonds|pcsx|ymir|flycast|dolphin|xemu|achievements [extra cmake options]
+usage: build.py ares|ppsspp|mgba|melonds|pcsx|ymir|flycast|dolphin|xemu|vita3k|pcsx2|rpcs3|achievements [extra cmake options]
 The submodule itself is never modified: a copy in build/ is patched and compiled.
 """
-import hashlib, io, json, os, platform, shutil, subprocess, sys, urllib.request, zipfile
+import hashlib, io, json, os, platform, shutil, subprocess, sys, tarfile, urllib.request, zipfile
 from pathlib import Path
 
 # RICHEMU_TARGET=Windows on Linux cross-compiles with MinGW (also pass the toolchain options below).
@@ -182,6 +182,104 @@ def build_vita3k(extra):
         shutil.copyfile(source / f"vita3k/icons/{trophy}.png", dist / f"resources/vita3k/icons/{trophy}.png")
 
 
+# What PCSX2 needs and no system or vcpkg version fits, built here so that nothing extra has to be shipped.
+PCSX2_LIBRARIES = {
+    "sdl": ("https://github.com/libsdl-org/SDL/releases/download/release-3.4.12/SDL3-3.4.12.tar.gz", "f07b958a9ac5020fb7a44cadb957f658b2149c3c8abb4f63145fac9303249db7"),
+    "plutovg": ("https://github.com/sammycage/plutovg/archive/v1.3.2.tar.gz", "7bd4e79ce18b1d47517e7e91fbb7cf19d4f01942804a519bc7c0bf32b6325dd5"),
+    "plutosvg": ("https://github.com/sammycage/plutosvg/archive/v0.0.7.tar.gz", "78561b571ac224030cdc450ca2986b4de915c2ba7616004a6d71a379bffd15f3"),
+    "rapidyaml": ("https://github.com/biojppm/rapidyaml/releases/download/v0.12.1/rapidyaml-0.12.1-src.tgz", "e9efcdd17f86287748793cf21d106e461fcad8d103a3e5a23632afe93828660d"),
+    "shaderc": ("https://github.com/google/shaderc/archive/v2026.2.tar.gz", "f924178e75e3293082481b25ed64d5e48a795b479dac3bd3c83d23070855df42"),
+    "shaderc/third_party/glslang": ("https://github.com/KhronosGroup/glslang/archive/275822a6261ee689aadb1da5f09a0ec2f058685c.tar.gz", "971848a1cc639ce8dc244e778b17efe0f690e32ac398a75e31d1c67ad06d3e0a"),
+    "shaderc/third_party/spirv-headers": ("https://github.com/KhronosGroup/SPIRV-Headers/archive/58006c901d1d5c37dece6b6610e9af87fa951375.tar.gz", "a6cb1b300bb8171795e116457e858e555334749f9cacaed8068ae0ef8681110c"),
+    "shaderc/third_party/spirv-tools": ("https://github.com/KhronosGroup/SPIRV-Tools/archive/6337eb62cadd7d124ac6789bf39c0f71148f0a73.tar.gz", "e156be0bd81c8812f1bff8e520422bfa9df61b3045587b9eb483185f1074a7b2"),
+}
+
+
+def build_pcsx2_libraries(extra):
+    sources, installed = ROOT / "build/pcsx2-libraries-src", ROOT / f"build/pcsx2-libraries-{RID}"
+    stamp, wanted = installed / "stamp.txt", json.dumps([PCSX2_LIBRARIES, extra])
+    if stamp.exists() and stamp.read_text() == wanted:
+        return installed
+    for name, file in PCSX2_LIBRARIES.items():
+        folder = sources / name
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        with tarfile.open(fileobj=io.BytesIO(download(*file))) as archive:
+            for member in archive.getmembers():
+                member.name = member.name.partition("/")[2]
+                if member.name:
+                    archive.extract(member, folder, filter="data")
+    options = {
+        "sdl": [f"-DSDL_{part}=OFF" for part in "SHARED VIDEO RENDER GPU POWER SENSOR DIALOG TRAY TEST_LIBRARY".split()] + ["-DSDL_STATIC=ON", "-DSDL_UNIX_CONSOLE_BUILD=ON"],
+        "plutovg": ["-DPLUTOVG_BUILD_EXAMPLES=OFF"],
+        "plutosvg": ["-DPLUTOSVG_ENABLE_FREETYPE=ON", "-DPLUTOSVG_BUILD_EXAMPLES=OFF"],
+        "rapidyaml": [],
+        "shaderc": ["-DSHADERC_SKIP_TESTS=ON", "-DSHADERC_SKIP_EXAMPLES=ON", "-DSHADERC_SKIP_COPYRIGHT_CHECK=ON", "-DSPIRV_SKIP_EXECUTABLES=ON",
+                    "-DENABLE_GLSLANG_BINARIES=OFF", "-DSHADERC_ENABLE_SHARED_CRT=ON"],
+    }
+    for name, own in options.items():
+        out = sources / f"{name}-{RID}"
+        run("cmake", "-S", sources / name, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", "-DBUILD_SHARED_LIBS=OFF",
+            f"-DCMAKE_INSTALL_PREFIX={installed.as_posix()}", f"-DCMAKE_PREFIX_PATH={installed.as_posix()}", *own, *extra)
+        if name == "shaderc":
+            run("cmake", "--build", out, "--target", "shaderc_combined", "--parallel", JOBS)
+            shutil.copy2(next(p for p in out.rglob("*shaderc_combined.*") if p.suffix in (".a", ".lib")), installed / "lib")
+            shutil.copytree(sources / "shaderc/libshaderc/include/shaderc", installed / "include/shaderc", dirs_exist_ok=True)
+        else:
+            run("cmake", "--build", out, "--target", "install", "--parallel", JOBS)
+    stamp.write_text(wanted)
+    return installed
+
+
+def build_pcsx2(extra):
+    """PCSX2's own build, with native/pcsx2 in place of its window. Needs Clang or Visual Studio 2022.
+
+    Linux needs the packages libpng-dev libjpeg-dev libzstd-dev liblz4-dev libwebp-dev libfreetype-dev libcurl4-openssl-dev libpcap-dev
+    libfontconfig-dev libudev-dev libdbus-1-dev libaio-dev; on Windows vcpkg has the same libraries.
+    """
+    libraries = build_pcsx2_libraries(extra)
+    source, out = stage("pcsx2"), ROOT / f"build/pcsx2-{RID}"
+    off = "ENABLE_QT_UI ENABLE_TESTS WAYLAND_API USE_BACKTRACE USE_OPENGL".split()
+    # DISABLE_ADVANCE_SIMD builds the graphics code for several kinds of processor and picks the right one when it starts.
+    run("cmake", "-S", source, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DDISABLE_ADVANCE_SIMD=ON", *[f"-D{name}=OFF" for name in off],
+        f"-DCMAKE_PREFIX_PATH={libraries.as_posix()}", f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
+    run("cmake", "--build", out, "--target", "richemu_pcsx2", "--parallel", JOBS)
+    dist = publish(out, "richemu_pcsx2")
+    resources = dist / "resources/pcsx2"
+    shutil.rmtree(resources, ignore_errors=True)
+    shutil.copytree(source / "bin/resources", resources, ignore=shutil.ignore_patterns("icons", "sounds", "fullscreenui", "cover-placeholder.png", "game_controller_db.txt"))
+
+
+def build_rpcs3(extra):
+    """RPCS3's own build, with native/rpcs3 in place of its windows, so without Qt. Needs Clang 19 or Visual Studio 2022, and on Linux LLVM 20 or newer.
+
+    Linux needs the packages llvm-20-dev libpolly-20-dev libvulkan-dev libopenal-dev libglew-dev libudev-dev libcurl4-openssl-dev libpng-dev libx11-dev.
+    """
+    source, out = stage("rpcs3"), ROOT / f"build/rpcs3-{RID}"
+    windows = os.name == "nt"
+    # RPCS3's own builds of FFmpeg and LLVM, which it is developed with. Its scripts can't tell which ones in a copy without Git.
+    (out / "3rdparty/ffmpeg").mkdir(parents=True, exist_ok=True)
+    if not (out / "3rdparty/ffmpeg.zip").exists():
+        kind, checksum = ("windows", "1e405713b6a3de7b0c550948d3d9871f13dc9e99aaab0dd980d6054b9a351ba3") if windows else ("linux", "cb623d6492d405ce2ff1778c960f1f52393efa1df774cb27af8686d33a831354")
+        (out / "3rdparty/ffmpeg.zip").write_bytes(download(f"https://github.com/RPCS3/ffmpeg-core/releases/download/649d9d9/ffmpeg-{kind}-x64.zip", checksum))
+    if windows and not (out / "llvm").exists():
+        (out / "llvm.7z").write_bytes(download("https://github.com/RPCS3/llvm-mirror/releases/download/custom-build-win-23.1.6/llvmlibs_mt.7z",
+                                               "2ce8f76602f79a408178d8806a0de03c4aa6437e94bca34f4dd7d1f82024d704"))
+        (out / "llvm").mkdir()
+        run(Path(os.environ["SystemRoot"]) / "System32/tar.exe", "-xf", out / "llvm.7z", "-C", out / "llvm")
+    off = ("USE_NATIVE_INSTRUCTIONS USE_FAUDIO USE_LIBEVDEV USE_DISCORD_RPC USE_OPENXR USE_GAMEMODE USE_SDL USE_LTO BUILD_LLVM "
+           "USE_SYSTEM_CURL USE_SYSTEM_FFMPEG").split()
+    run("cmake", "-S", source, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *[f"-D{name}=OFF" for name in off],
+        "-DWITH_LLVM=ON", "-DSTATIC_LINK_LLVM=ON", *[f"-D{name}={'OFF' if windows else 'ON'}" for name in ("USE_SYSTEM_ZLIB", "USE_SYSTEM_LIBPNG")],
+        *([f"-DLLVM_DIR={(out / 'llvm/llvm_build/lib/cmake/llvm').as_posix()}"] if windows else []),
+        f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
+    run("cmake", "--build", out, "--target", "richemu_rpcs3", "--parallel", JOBS)
+    dist = publish(out, "richemu_rpcs3")
+    resources = dist / "resources/rpcs3"
+    shutil.rmtree(resources, ignore_errors=True)
+    shutil.copytree(source / "bin/Icons", resources / "Icons")
+
+
 def build_plain(name, folder, patched=False):
     """Engines that native/<name>/CMakeLists.txt knows how to build."""
     def build(extra):
@@ -202,7 +300,7 @@ def build_achievements(extra):
 
 
 if __name__ == "__main__":
-    {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "xemu": build_xemu, "vita3k": build_vita3k, "achievements": build_achievements,
+    {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "xemu": build_xemu, "vita3k": build_vita3k, "pcsx2": build_pcsx2, "rpcs3": build_rpcs3, "achievements": build_achievements,
      "mgba": build_plain("mgba", "mgba"), "melonds": build_plain("melonds", "melonDS"),
      "pcsx": build_plain("pcsx", "pcsx_rearmed"), "ymir": build_plain("ymir", "ymir"),
      "flycast": build_plain("flycast", "flycast", patched=True)}[sys.argv[1]](sys.argv[2:])

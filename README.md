@@ -13,8 +13,10 @@ A Windows app for playing your games from these systems:
 | Dreamcast | Flycast |
 | Xbox | xemu |
 | PS Vita | Vita3K |
+| PlayStation 2 | PCSX2 |
+| PlayStation 3 | RPCS3 |
 
-You supply your own games. The Xbox also needs two files from the console itself, its boot ROM and its BIOS, in a folder named `xbox` inside the BIOS folder that Settings opens. PS Vita games need Sony's update files, `PSVUPDAT.PUP` and the font package `PSP2UPDAT.PUP`, in the BIOS folder. No other console needs a BIOS file; a real one can be put in the BIOS folder for games that don't work well without it. PS Vita games have to be `.vpk` or `.zip` files, and can only be saved inside the game. See `docs/superpowers/specs` for the design.
+You supply your own games. The Xbox also needs two files from the console itself, its boot ROM and its BIOS, in a folder named `xbox` inside the BIOS folder that Settings opens. PS Vita games need Sony's update files, `PSVUPDAT.PUP` and the font package `PSP2UPDAT.PUP`, in the BIOS folder. PlayStation 2 games need the BIOS of a real PlayStation 2 there, and PlayStation 3 games Sony's update file, `PS3UPDAT.PUP`. No other console needs a BIOS file; a real one can be put in the BIOS folder for games that don't work well without it. PS Vita games have to be `.vpk` or `.zip` files, and can only be saved inside the game. PlayStation 3 games can be a decrypted `.iso`, an encrypted one with its `.dkey` file next to it, a folder as on the disc, or a `.pkg` with its `.rap` file next to it; they too can only be saved inside the game, and need a fast computer. See `docs/superpowers/specs` for the design.
 
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses
