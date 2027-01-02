@@ -9,7 +9,7 @@ using RichEmu.Native;
 namespace RichEmu.App;
 
 /// <summary>Widescreen, 60 fps and HD textures, in the settings for one game and for all.</summary>
-public sealed partial class LibraryWindow
+public sealed partial class LibraryView
 {
     private static readonly (string Name, bool Value)[] OnOff = [("Off, as on the console", false), ("On", true)];
 
@@ -109,8 +109,8 @@ public sealed partial class LibraryWindow
     private async void AddPack(Game game, string folder, bool zip)
     {
         string? pack = zip
-            ? (await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Texture pack for {game.Title}", FileTypeFilter = [new("Texture packs") { Patterns = ["*.zip", "*.7z"] }] })).FirstOrDefault()?.TryGetLocalPath()
-            : (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = $"Texture pack for {game.Title}" })).FirstOrDefault()?.TryGetLocalPath();
+            ? (await PickFilesAsync($"Texture pack for {game.Title}", new FilePickerFileType("Texture packs") { Patterns = ["*.zip", "*.7z"] })).FirstOrDefault()
+            : (await PickFoldersAsync($"Texture pack for {game.Title}")).FirstOrDefault();
         if (pack is null || _addingPack is not null) return;
         using var stop = _addingPack = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         string result;

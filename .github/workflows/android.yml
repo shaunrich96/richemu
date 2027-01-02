@@ -1,0 +1,198 @@
+name: Android
+on:
+  push:
+    branches-ignore: [main]  # there the Windows checks run this, and publish both
+    paths-ignore: ["docs/**", "**.md"]
+  workflow_call:
+    outputs:
+      signed:
+        value: ${{ jobs.app.outputs.signed }}
+  workflow_dispatch:
+concurrency:
+  group: android-${{ github.ref }}-${{ github.sha }}  # a run on the emulated phone is worth finishing after another push
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults: { run: { shell: bash } }
+jobs:
+  games:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Make games to try
+        run: mkdir roms; RICHEMU_DUMP_ROMS="$PWD/roms" dotnet test tests/RichEmu.Tests --filter FullyQualifiedName~DumpRoms; ls -l roms
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-to-try
+          path: roms
+          if-no-files-found: error
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [ares, ppsspp, mgba, melonds, pcsx, ymir, flycast, dolphin, achievements]
+        # Phones and tablets have the first kind. The second is for the emulated phone that the checks below run on.
+        abi: [arm64-v8a, x86_64]
+    env:
+      RICHEMU_TARGET: Android
+      RICHEMU_ABI: ${{ matrix.abi }}
+      RICHEMU_RELEASE: "1"
+      RICHEMU_JOBS: "4"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/native
+          key: android-${{ matrix.abi }}-${{ matrix.name }}-${{ hashFiles(format('native/{0}/**', matrix.name), 'native/include/**', 'native/standalone.cmake', 'native/build.py', format('native/patches/{0}*', matrix.name)) }}-${{ hashFiles('.gitmodules') }}
+      - uses: actions/cache/restore@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-android-${{ matrix.abi }}-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-android-${{ matrix.abi }}-${{ matrix.name }}-
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          tools/fetch_engine.sh ${{ matrix.name }}
+          sudo apt-get install -qy --no-install-recommends ninja-build ccache > /dev/null
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME; cat $ANDROID_NDK_HOME/source.properties
+          python3 native/build.py ${{ matrix.name }} 2>&1 | tee build.log
+      - name: What went wrong
+        if: failure()
+        run: grep -nE "error:|undefined symbol|CMake Error|FAILED:" -A4 build.log | head -150
+      # Also after a failed build, so that the next try continues where this one stopped.
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-android-${{ matrix.abi }}-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.abi }}-${{ matrix.name }}
+          path: build/native
+          if-no-files-found: error
+  app:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: android-arm64, abi: arm64-v8a }
+          - { rid: android-x64, abi: x86_64 }
+    env:
+      KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: android-${{ matrix.abi }}-*
+          merge-multiple: true
+          path: build/native
+      - name: Check the engine libraries
+        run: |
+          cd build/native/${{ matrix.rid }}; ls -l
+          for name in ares ppsspp mgba melonds pcsx ymir flycast dolphin achievements; do
+            library=librichemu_$name.so; test -f $library
+            # Only what every phone with Android 9 has, and room for memory pages of 16 KB.
+            needs=$(readelf -d $library | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | tr '\n' ' '); echo "$name needs $needs"
+            for need in $needs; do case $need in libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libEGL.so|libGLESv2.so|libGLESv3.so|libOpenSLES.so|libz.so|libvulkan.so) ;; *) echo "::error::$name needs $need"; exit 1 ;; esac; done
+            readelf -lW $library | awk '/LOAD/ && strtonum($NF) < 16384 { bad = 1 } END { exit bad }' || { echo "::error::$name isn't laid out for pages of 16 KB"; exit 1; }
+          done
+      - name: Build
+        id: build
+        run: |
+          # The runner also has newer SDKs.
+          echo '{ "sdk": { "version": "10.0.100", "rollForward": "latestFeature" } }' > global.json
+          dotnet workload install android
+          tools/pack_android.sh ${{ matrix.rid }}
+          base=$(sed -n 's:.*<Version>\([0-9]*\.[0-9]*\)\..*:\1:p' Directory.Build.props)
+          version=$base.${{ github.run_number }}
+          echo "RICHEMU_VERSION=$version" >> $GITHUB_ENV
+          sign=()
+          # Android only replaces an app by one that was signed with the same key. Without the key this is a test copy, signed with one made up on the spot.
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/richemu.keystore"
+            sign=(-p:AndroidKeyStore=true "-p:AndroidSigningKeyStore=$RUNNER_TEMP/richemu.keystore" -p:AndroidSigningKeyAlias=richemu -p:AndroidSigningStorePass=env:KEYSTORE_PASSWORD -p:AndroidSigningKeyPass=env:KEYSTORE_PASSWORD -p:PublishedCopy=true)
+            echo "signed=true" >> $GITHUB_OUTPUT
+          fi
+          dotnet publish src/RichEmu.Android -c Release -p:Phone=${{ matrix.rid }} -p:Version=$version -p:ApplicationVersion=${{ github.run_number }} "${sign[@]}" -o out
+          mkdir dist; cp out/*-Signed.apk dist/RichEMU-$version.apk; ls -l out dist
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner verify --print-certs dist/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RichEMU-${{ matrix.rid }}
+          path: dist
+          if-no-files-found: error
+      - name: Build the engine check
+        if: matrix.rid == 'android-arm64'
+        run: |
+          mkdir check; cp -r build/native/android-arm64/. check/
+          tools/android_stand_ins.sh check
+          for library in check/librichemu_*.so; do name=$(basename $library .so | sed 's/librichemu_//'); [ $name = achievements ] && continue
+            $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang -O1 native/smoke.c $library -Wl,--allow-shlib-undefined -o check/smoke_$name; done
+      - uses: actions/upload-artifact@v4
+        if: matrix.rid == 'android-arm64'
+        with:
+          name: engine-check
+          path: check
+  # The emulated phone below has another kind of processor. This runs the real phone engines, each with a generator of its own for ARM code.
+  try-arm:
+    needs: [app, games]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: engine-check, path: check }
+      - uses: actions/download-artifact@v4
+        with: { name: games-to-try, path: roms }
+      - run: tools/try_arm_engines.sh check roms
+  try:
+    needs: [app, games]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: RichEMU-android-x64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with: { name: games-to-try, path: roms }
+      - name: Prepare
+        run: |
+          pip install -q pillow
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: tools/try_android.sh dist/*.apk roms
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-pictures
+          path: shots

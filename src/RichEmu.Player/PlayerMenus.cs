@@ -26,6 +26,8 @@ public sealed unsafe partial class PlayerHost
         _autoSaver.Flush();
         _pads.Rumble(0, 0, 0, 0);
         _touch.Release();
+        _touchPad?.Release();
+        _menuTouch.Release();
         _navigator.Restart();
         _menu.Open(MainPage);
     }
@@ -182,6 +184,11 @@ public sealed unsafe partial class PlayerHost
             }] : [],
             // A CRT has a softness of its own, so there this makes no difference.
             new("Look") { Enabled = !television || _settings.Filter < ScreenFilter.Crt, Value = () => _settings.Smooth ? "Smooth" : "Sharp", Adjust = _ => Smooth(!_settings.Smooth) },
+            .. TouchControls ? (MenuItem[])[new("Buttons on the screen")
+            {
+                Value = () => _settings.TouchButtons == 0 ? "Hidden" : $"{_settings.TouchButtons}%",
+                Adjust = d => ChangeAll(s => s with { TouchButtons = Math.Clamp(s.TouchButtons + d * 10, 0, 100) }),
+            }] : [],
             new("Volume") { Value = () => $"{_settings.Volume}%", Adjust = d => ChangeAll(s => s with { Volume = Math.Clamp(s.Volume + d * 5, 0, 100) }) },
             .. _game.System.CanRespondFaster() && _coop is null ? (MenuItem[])[new("Button response")
             {

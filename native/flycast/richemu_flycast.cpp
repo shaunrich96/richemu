@@ -72,7 +72,9 @@ struct Graphics {
 #if defined(_WIN32)
     if(auto library = LoadLibraryA("vulkan-1.dll")) find = (PFN_vkGetInstanceProcAddr)(void*)GetProcAddress(library, "vkGetInstanceProcAddr");
 #else
-    if(auto library = dlopen("libvulkan.so.1", RTLD_NOW)) find = (PFN_vkGetInstanceProcAddr)dlsym(library, "vkGetInstanceProcAddr");
+    auto library = dlopen("libvulkan.so.1", RTLD_NOW);
+    if(!library) library = dlopen("libvulkan.so", RTLD_NOW);  // its name on Android
+    if(library) find = (PFN_vkGetInstanceProcAddr)dlsym(library, "vkGetInstanceProcAddr");
 #endif
     problem = "Dreamcast games need a graphics card with Vulkan support. Updating the graphics driver may help.";
     if(!find) return false;

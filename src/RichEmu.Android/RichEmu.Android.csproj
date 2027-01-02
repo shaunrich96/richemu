@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Android app: the same library and player as on Windows, with a phone's own way of starting games, choosing files and updating. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <!-- Pictures and fonts are found by this name. -->
+    <AssemblyName>RichEMU</AssemblyName>
+    <RootNamespace>RichEmu.App</RootNamespace>
+    <ApplicationId>io.github.shaunrich96.richemu</ApplicationId>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <!-- Android only installs an update if this number went up. CI sets it. -->
+    <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
+    <!-- Phones are all arm64. android-x64 is for the emulated phone that the checks run on. A name of our own, because RuntimeIdentifiers on the command line would change the projects below too. -->
+    <RuntimeIdentifiers>$(Phone)</RuntimeIdentifiers>
+    <RuntimeIdentifiers Condition="'$(Phone)' == ''">android-arm64</RuntimeIdentifiers>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- The code shared with the desktop is held to all warnings there; here Android's version checks would only repeat themselves. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CA1416;CA1422</NoWarn>
+    <!-- Only a copy signed with the real key can be replaced by a published one. -->
+    <DefineConstants Condition="'$(PublishedCopy)' == 'true'">$(DefineConstants);PUBLISHED</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- These have names in common with Avalonia's. -->
+    <Using Remove="Android.App" />
+    <Using Remove="Android.Widget" />
+    <Using Remove="Android.OS.Bundle" />
+    <Compile Include="../RichEmu.App/*.cs" Exclude="../RichEmu.App/Program.cs;../RichEmu.App/Device.cs;../RichEmu.App/LibraryWindow.cs;../RichEmu.App/Shortcuts.cs" LinkBase="Shared" />
+    <AvaloniaResource Include="../RichEmu.App/Assets/**" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <PackageReference Include="Avalonia.Android" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../RichEmu.Core/RichEmu.Core.csproj" />
+    <ProjectReference Include="../RichEmu.Native/RichEmu.Native.csproj" />
+    <ProjectReference Include="../RichEmu.Library/RichEmu.Library.csproj" />
+    <ProjectReference Include="../RichEmu.Achievements/RichEmu.Achievements.csproj" />
+    <ProjectReference Include="../RichEmu.Player/RichEmu.Player.csproj" />
+    <ProjectReference Include="../RichEmu.Coop/RichEmu.Coop.csproj" />
+  </ItemGroup>
+
+  <!-- The engines from native/build.py. Their data, thousands of small files, travels as one; tools/pack_android.sh makes it. -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="$(RepoRoot)build/native/android-arm64/*.so" Abi="arm64-v8a" Condition="$(RuntimeIdentifiers.Contains('arm64'))" />
+    <AndroidNativeLibrary Include="$(RepoRoot)build/native/android-x64/*.so" Abi="x86_64" Condition="$(RuntimeIdentifiers.Contains('x64'))" />
+    <AndroidAsset Include="$(RepoRoot)build/android/resources.zip" LogicalName="resources.zip" Link="Assets/resources.zip" Condition="Exists('$(RepoRoot)build/android/resources.zip')" />
+  </ItemGroup>
+
+</Project>

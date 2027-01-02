@@ -12,7 +12,7 @@ namespace RichEmu.App;
 /// <summary>Lets a controller work the library by pressing the matching keys.</summary>
 public sealed unsafe class PadDriver : IDisposable
 {
-    private readonly Window _window;
+    private readonly TopLevel _window;
     private readonly PadManager _pads = new();
     private readonly MenuNavigator _navigator = new();
     private readonly DispatcherTimer _timer;
@@ -21,7 +21,7 @@ public sealed unsafe class PadDriver : IDisposable
     public string? PadName => _pads.Pads.FirstOrDefault()?.Name;
     public event Action? PadsChanged;
 
-    public PadDriver(Window window)
+    public PadDriver(TopLevel window)
     {
         _window = window;
         // The library has no SDL window of its own, so SDL has to be told to keep listening.
@@ -39,7 +39,7 @@ public sealed unsafe class PadDriver : IDisposable
         while (SDL_PollEvent(&e)) _pads.Handle(e);
         _pads.Read();
         // While a game is in front, its buttons must not also move things here.
-        if (!_window.IsActive) { _wasActive = false; return; }
+        if (_window is Window { IsActive: false }) { _wasActive = false; return; }
         if (!_wasActive) { _wasActive = true; _navigator.Restart(); }
         foreach (var command in _navigator.Update([.. _pads.Pads.Select(p => p.Raw)], _clock.Elapsed))
             Press(_window, command switch
@@ -49,7 +49,7 @@ public sealed unsafe class PadDriver : IDisposable
             });
     }
 
-    public static void Press(Window window, Key key)
+    public static void Press(TopLevel window, Key key)
     {
         var target = window.FocusManager?.GetFocusedElement() as Interactive ?? window;
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, Source = target });

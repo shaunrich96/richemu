@@ -44,11 +44,14 @@ public static partial class DiscIdentifier
             if (type == ".cso") using (var disc = PspFiles.OpenDisc(path)) return FromTrack(disc);
             foreach (var track in DiscImage.DataTracks(path))
                 using (track)
-                    if (FromTrack(track) is { } disc) return disc;
+                    try { if (FromTrack(track) is { } disc) return disc; }
+                    catch (Exception e) when (IsDamage(e)) { } // the game can still be in the next one
         }
-        catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException) { }
+        catch (Exception e) when (IsDamage(e)) { }
         return null;
     }
+
+    private static bool IsDamage(Exception e) => e is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException;
 
     /// <summary>The first 128 bytes of a GameCube disc, which name the game and its version, from any kind of image.</summary>
     internal static byte[] GameCubeStart(string path, Stream file) => Path.GetExtension(path).ToLowerInvariant() switch

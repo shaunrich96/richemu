@@ -1,6 +1,7 @@
 using RichEmu.Core;
 using RichEmu.Core.Input;
 using RichEmu.Core.Storage;
+using RichEmu.Native;
 using SDL;
 using static SDL.SDL3;
 
@@ -21,15 +22,16 @@ public static unsafe class ControlsHost
             SDL_SetRenderVSync(renderer, 1);
 
             using var pads = new PadManager();
-            using var overlay = new Overlay();
+            using var overlay = new Overlay { Touch = PlayerHost.TouchControls };
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var script = TestScript.FromEnvironment();
             var menu = new Menu();
             var navigator = new MenuNavigator();
+            var touch = new MenuTouch(menu, overlay);
             var toasts = new List<Toast>();
             var controls = new ControlsMenu(new MappingStore(paths.Controls), pads, menu, navigator, script,
                 (title, text) => toasts.Add(new Toast(title, text, null, clock.Elapsed + TimeSpan.FromSeconds(4))));
-            menu.Open(() => new MenuPage("Controls", [.. Enum.GetValues<SystemId>().Select(system => new MenuItem(ControlNames.Of(system))
+            menu.Open(() => new MenuPage("Controls", [.. Enum.GetValues<SystemId>().Where(CoreFactory.Available).Select(system => new MenuItem(ControlNames.Of(system))
             {
                 Select = () => { controls.System = system; menu.Open(controls.Page); },
             })]) { Hint = "Choose a console     B Close" });
@@ -40,7 +42,12 @@ public static unsafe class ControlsHost
             while (!quit && menu.IsOpen)
             {
                 SDL_Event e;
-                while (SDL_PollEvent(&e)) { if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) quit = true; pads.Handle(e); }
+                while (SDL_PollEvent(&e)) { if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) quit = true;
+                    if (e.Type == SDL_EventType.SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_Scancode.SDL_SCANCODE_AC_BACK && !controls.Waiting) menu.Handle(MenuCommand.Back);
+                    if (PlayerHost.TouchControls && !controls.Waiting && menu.IsOpen) touch.Handle(e);
+                    pads.Handle(e);
+                }
+                if (!menu.IsOpen) break;
                 pads.Read();
                 var now = clock.Elapsed;
                 script?.Update(now);

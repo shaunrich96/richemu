@@ -6,7 +6,7 @@ using RichEmu.Library;
 namespace RichEmu.App;
 
 /// <summary>Settings for one game, which win over the ones for every game.</summary>
-public sealed partial class LibraryWindow
+public sealed partial class LibraryView
 {
     private static readonly (string Name, ScaleMode Value)[] SizeChoices = [("Fit the screen", ScaleMode.Fit), ("Whole pixels", ScaleMode.WholePixels), ("Stretch", ScaleMode.Stretch)];
     private static readonly (string Name, bool Value)[] LookChoices = [("Sharp", false), ("Smooth", true)];

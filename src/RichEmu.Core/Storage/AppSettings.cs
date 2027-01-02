@@ -19,6 +19,8 @@ public sealed record AppSettings
     /// <summary>Only for consoles that were played on a television; see <see cref="Systems.UsedTelevision"/>.</summary>
     public ScreenFilter Filter { get; init; }
     public int Volume { get; init; } = 100;
+    /// <summary>How clearly the buttons on a touchscreen are drawn, in percent. 0 hides them.</summary>
+    public int TouchButtons { get; init; } = 60;
     /// <summary>How many lines tall recorded videos are: 720 or 1080.</summary>
     public int RecordingHeight { get; init; } = 1080;
     /// <summary>1, 2 or 4 times the console's own resolution.</summary>

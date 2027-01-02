@@ -15,12 +15,12 @@ using RichEmu.Player;
 namespace RichEmu.App;
 
 /// <summary>Playing one game together with people nearby, each on their own device.</summary>
-public sealed partial class LibraryWindow
+public sealed partial class LibraryView
 {
     private IDisposable? _lobby;
     private IDirectWifi? _directWifi; // kept while the game runs, because it holds the connection
 
-    private static string DefaultPlayerName => Environment.MachineName;
+    private static string DefaultPlayerName => Device.Name;
     private string PlayerName => AppSettings.Load(_paths.Settings).PlayerName is { Length: > 0 } name ? name : DefaultPlayerName;
 
     /// <summary>Called whenever a panel closes or is replaced.</summary>
@@ -67,7 +67,7 @@ public sealed partial class LibraryWindow
             new TextBlock { Text = game.Title, FontSize = 22, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap },
             Note("On the other device, open RichEMU and choose Join a nearby game. They need their own copy of this game."),
             Head("Players"), people, question, start, wifi,
-            Note("If Windows asks whether RichEMU may use your network, allow it. Your progress is saved on this device."),
+            Note((Device.IsPhone ? "" : "If Windows asks whether RichEMU may use your network, allow it. ") + "Your progress is saved on this device."),
             Flat("plain", "Cancel", CloseOverlay));
         _lobby = lobby;
         void Fill()
@@ -118,7 +118,7 @@ public sealed partial class LibraryWindow
     {
         if (_playing) return;
         var engines = new Dictionary<SystemId, ulong>();
-        foreach (var system in Enum.GetValues<SystemId>().Where(CoopGames.Supports)) if (await EngineOf(system) is { } key) engines[system] = key;
+        foreach (var system in Enum.GetValues<SystemId>().Where(s => CoopGames.Supports(s) && CoreFactory.Available(s))) if (await EngineOf(system) is { } key) engines[system] = key;
         var mine = _all.Where(g => CoopGames.Supports(g.System) && !g.Missing).GroupBy(g => Beacon.GameKey(g.Id)).ToDictionary(g => g.Key, g => g.First());
         var list = new StackPanel { Spacing = 6 };
         var status = Note("");
@@ -126,7 +126,7 @@ public sealed partial class LibraryWindow
         var name = NameField();
         var finder = new GameFinder(PlayerName);
         OpenOverlay("Nearby games", status, list, wifi, name,
-            Note("If Windows asks whether RichEMU may use your network, allow it."),
+            Note(Device.IsPhone ? "Phones can play together with other phones, and PCs with other PCs." : "If Windows asks whether RichEMU may use your network, allow it."),
             Flat("plain", "Close", CloseOverlay));
         _lobby = finder;
         ulong chosen = 0;

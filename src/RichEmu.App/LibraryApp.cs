@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Presenters;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -14,6 +13,7 @@ public sealed class LibraryApp : Application
 
     public override void Initialize()
     {
+        RequestedThemeVariant = ThemeVariant.Dark;
         var fluent = new FluentTheme();
         fluent.Palettes[ThemeVariant.Dark] = new ColorPaletteResources { Accent = Look.Accent, RegionColor = Look.Room };
         Styles.Add(fluent);
@@ -38,9 +38,8 @@ public sealed class LibraryApp : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.MainWindow = new LibraryWindow();
+        Device.ShowLibrary(ApplicationLifetime);
         base.OnFrameworkInitializationCompleted();
     }
 
-    public static AppBuilder Build() => AppBuilder.Configure<LibraryApp>().UsePlatformDetect();
 }

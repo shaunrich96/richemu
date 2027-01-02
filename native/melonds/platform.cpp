@@ -1,4 +1,7 @@
 // What melonDS expects its application to provide. Games get no network, camera or add-ons.
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#endif
 #include "Platform.h"
 
 #include <chrono>
@@ -127,8 +130,15 @@ void Addon_RumbleStart(u32, void*) {}
 void Addon_RumbleStop(void*) {}
 float Addon_MotionQuery(MotionQueryType, void*) { return 0; }
 
+#ifdef __ANDROID__
+// melonDS gets the console's memory from Android's own library.
+DynamicLibrary* DynamicLibrary_Load(const char* name) { return (DynamicLibrary*)dlopen(name, RTLD_NOW); }
+void DynamicLibrary_Unload(DynamicLibrary* library) { dlclose(library); }
+void* DynamicLibrary_LoadFunction(DynamicLibrary* library, const char* name) { return library ? dlsym(library, name) : nullptr; }
+#else
 DynamicLibrary* DynamicLibrary_Load(const char*) { return nullptr; }
 void DynamicLibrary_Unload(DynamicLibrary*) {}
 void* DynamicLibrary_LoadFunction(DynamicLibrary*, const char*) { return nullptr; }
+#endif
 
 }

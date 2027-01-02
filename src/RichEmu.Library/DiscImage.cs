@@ -96,9 +96,16 @@ public sealed partial class DiscImage : Stream
         {
             if (ChdTrack().Match(track) is not { Success: true } t) continue;
             long frames = long.Parse(t.Groups[2].Value, CultureInfo.InvariantCulture);
-            if (t.Groups[1].Value != "AUDIO") yield return new DiscImage(chd, Read, frame * stored, frames * stored, stored);
+            if (t.Groups[1].Value != "AUDIO") yield return Track(path, frame * stored, frames * stored, stored);
             frame += (frames + 3) / 4 * 4; // tracks are padded to groups of four sectors
         }
+    }
+
+    /// <summary>Each track has the file to itself, because closing a track closes that too.</summary>
+    private static DiscImage Track(string path, long start, long length, int stored)
+    {
+        var chd = ChdFile.Open(path) ?? throw new InvalidDataException("The disc can no longer be read.");
+        return new DiscImage(chd, (at, into) => chd.Read(at, into), start, length, stored);
     }
 
     /// <summary>The files that a .cue or .gdi file consists of.</summary>

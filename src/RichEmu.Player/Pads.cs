@@ -32,6 +32,7 @@ public sealed unsafe class PadManager : IDisposable
             case SDL_EventType.SDL_EVENT_GAMEPAD_ADDED: Add(e.gdevice.which); break;
             case SDL_EventType.SDL_EVENT_GAMEPAD_REMOVED: Remove(e.gdevice.which); break;
             case SDL_EventType.SDL_EVENT_KEY_DOWN or SDL_EventType.SDL_EVENT_KEY_UP:
+                if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_AC_BACK) break; // Android's Back is for the menu, and has no up of its own
                 if (SDL_GetScancodeName(e.key.scancode) is { Length: > 0 } key) Keyboard.SetKey(key, e.key.down);
                 break;
         }

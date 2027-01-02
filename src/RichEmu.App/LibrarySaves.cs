@@ -6,7 +6,7 @@ using RichEmu.Library;
 namespace RichEmu.App;
 
 /// <summary>Backing saves up to a folder that the person's other computers share, and choosing between saves that went separate ways.</summary>
-public sealed partial class LibraryWindow
+public sealed partial class LibraryView
 {
     private IReadOnlyList<SaveConflict> _saveConflicts = [];
     private SyncReport? _saveReport;
@@ -108,9 +108,9 @@ public sealed partial class LibraryWindow
 
     private async void ChooseSaveFolder()
     {
-        var chosen = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Where should your saves be backed up?" });
-        if (chosen.Count == 0) return;
-        if (chosen[0].TryGetLocalPath() is { } path) StartSaves(path); else SayBriefly("That folder can't be used. Choose one on this PC or a drive.");
+        var chosen = await PickFoldersAsync("Where should your saves be backed up?");
+        if (chosen.Length == 0) return;
+        StartSaves(chosen[0]);
     }
 
     private async void StartSaves(string parent)
