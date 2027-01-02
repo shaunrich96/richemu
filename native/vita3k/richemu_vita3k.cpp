@@ -150,10 +150,11 @@ void installFirmware(const files::path& folder) {
     for(auto& entry : files::directory_iterator(place, problem)) {
       auto extension = text(entry.path().extension());
       std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-      char mark[5] = {};
+      char mark[8] = {};
       if(extension != ".pup") continue;
-      std::ifstream(entry.path(), std::ios::binary).read(mark, 5);
-      if(!std::memcmp(mark, "SCEUF", 5)) found.push_back(entry.path());
+      std::ifstream(entry.path(), std::ios::binary).read(mark, 8);
+      if(!std::memcmp(mark, "SCEUF\0\0\1", 8)) // the PlayStation 3 has a 0 at the end
+        found.push_back(entry.path());
     }
   std::sort(found.begin(), found.end());
   for(auto& file : found) {
@@ -311,7 +312,7 @@ int rich_load(int system, const char* rom_path, const uint8_t*, size_t) {
     if(console->title.empty()) return rich::fail("There is no PS Vita game in this file, or it could not be unpacked. The drive may be full.");
     // Sony's games start with PCS; people's own programs mostly run without the firmware.
     if(console->title.starts_with("PCS") && !app::has_firmware_installed(env))
-      return rich::fail("PS Vita games need the console's firmware. Get PSVUPDAT.PUP and the font package PSP2UPDAT.PUP from PlayStation's website, put them in the BIOS folder (Settings opens it), and try again.");
+      return rich::fail("PS Vita games need the console's firmware. Get PSVUPDAT.PUP and the font package PSP2UPDAT.PUP from PlayStation's website, add them under Settings, Console BIOS files, and try again.");
     if(!start({.app_path = console->title})) return rich::fail("The game could not be started. PS Vita games need a graphics card with Vulkan, and some don't work yet.");
   } catch(const std::exception& failure) {
     return rich::fail(std::string("The game could not be started: ") + failure.what());

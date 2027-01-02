@@ -240,7 +240,7 @@ public sealed partial class LibraryWindow : Window
     {
         bool none = _all.Count == 0;
         string title = none ? "Add your games" : "Nothing here yet";
-        string text = none ? "Choose the folder that holds your games. RichEMU plays games for Nintendo, Sega and Sony consoles and handhelds. It reads the files and never changes them."
+        string text = none ? "Choose the folder that holds your games. RichEMU plays games for Nintendo, Sega, Sony and Microsoft consoles and handhelds. It reads the files and never changes them."
             : !string.IsNullOrWhiteSpace(_search.Text) ? "No game matches that search." : _shelf == Shelf.Favorites ? "Press Favorite on a game to keep it here."
             : _shelf == Shelf.Recent ? "Games you play will show up here." : $"No {_heading.Text} games were found in your folders.";
         var panel = new StackPanel { Spacing = 14, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(26, 60, 0, 0) };

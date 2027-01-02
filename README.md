@@ -14,7 +14,7 @@ A Windows app for playing your games from these systems:
 | Xbox | xemu |
 | PS Vita | Vita3K |
 
-You supply your own games. The Xbox also needs two files from the console itself, its boot ROM and its BIOS, in a folder named `xbox` inside the BIOS folder that Settings opens. PS Vita games need Sony's update files, `PSVUPDAT.PUP` and the font package `PSP2UPDAT.PUP`, in the BIOS folder. No other console needs a BIOS file; a real one can be put in the BIOS folder for games that don't work well without it. PS Vita games have to be `.vpk` or `.zip` files, and can only be saved inside the game. See `docs/superpowers/specs` for the design.
+You supply your own games. The Xbox also needs two files from the console itself, its boot ROM and its BIOS, in a folder named `xbox` inside the BIOS folder that Settings opens. PS Vita games need Sony's update files, `PSVUPDAT.PUP` and the font package `PSP2UPDAT.PUP`, which the button **Add PS Vita update files** in Settings takes. No other console needs a BIOS file; a real one can be put in the BIOS folder for games that don't work well without it. PS Vita games have to be `.vpk` or `.zip` files, and can only be saved inside the game. See `docs/superpowers/specs` for the design.
 
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses
