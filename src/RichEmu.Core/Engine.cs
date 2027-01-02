@@ -1,6 +1,14 @@
 namespace RichEmu.Core;
 
-public enum SystemId { Nes, Snes, Genesis, N64, Psp, GameBoy, GameBoyColor, Gba, Ds, Ps1, Saturn, Dreamcast, GameCube, Xbox }
+public enum SystemId { Nes, Snes, Genesis, N64, Psp, GameBoy, GameBoyColor, Gba, Ds, Ps1, Saturn, Dreamcast, GameCube, Xbox, Vita }
+
+public static class Systems
+{
+    public static bool HasTouchScreen(this SystemId system) => system is SystemId.Ds or SystemId.Vita;
+
+    /// <summary>Whether RichEMU can store a running game. The PS Vita's engine can't; its games only save by themselves.</summary>
+    public static bool HasStates(this SystemId system) => system != SystemId.Vita;
+}
 
 /// <summary>Every button on the consoles' pads. Values match rich_button in richemu_core.h.</summary>
 public enum EmuButton

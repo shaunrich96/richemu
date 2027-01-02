@@ -50,7 +50,7 @@ public static class PspFiles
         return new PspInfo(sfo.GetValueOrDefault("DISC_ID"), sfo.GetValueOrDefault("TITLE"), DiscImage.ReadFile(disc, "PSP_GAME", "ICON0.PNG"));
     }
 
-    private static Dictionary<string, string> ParseSfo(byte[] data)
+    internal static Dictionary<string, string> ParseSfo(byte[] data)
     {
         if (data.Length < 20 || !data.AsSpan(0, 4).SequenceEqual("\0PSF"u8)) throw new InvalidDataException("Not a PARAM.SFO");
         int U32(int at) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at));

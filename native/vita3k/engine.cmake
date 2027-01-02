@@ -1,0 +1,13 @@
+# Included at the end of Vita3K's own build, in place of its window and its settings program.
+add_library(richemu_vita3k SHARED ${RICHEMU_NATIVE_DIR}/vita3k/richemu_vita3k.cpp interface.cpp performance.cpp)
+target_include_directories(richemu_vita3k PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${RICHEMU_NATIVE_DIR}/include)
+target_link_libraries(richemu_vita3k PRIVATE app audio cheat compat config ctrl dialog display ime lang gdbstub gxm io miniz modules motion packages patch renderer shader touch util psvpfsparser pugixml::pugixml SDL3::SDL3)
+set_target_properties(richemu_vita3k PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden)
+if(WIN32)
+	target_link_libraries(richemu_vita3k PRIVATE Version)
+	if(MINGW)
+		target_link_options(richemu_vita3k PRIVATE -static)
+	endif()
+else()
+	target_link_options(richemu_vita3k PRIVATE -Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,--version-script=${RICHEMU_NATIVE_DIR}/vita3k/exports.map)
+endif()

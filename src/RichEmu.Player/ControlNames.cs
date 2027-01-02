@@ -32,6 +32,7 @@ public static class ControlNames
     {
         (SystemId.Ds, EmuControl.L3) => "Blow into the microphone", (SystemId.Ds, EmuControl.R3) => "Close the lid",
         (SystemId.Ps1, EmuControl.L) => "L1", (SystemId.Ps1, EmuControl.R) => "R1",
+        (SystemId.Vita, EmuControl.L2) => "L2, or touch the back while held",
         (SystemId.Xbox, EmuControl.L2) => "White", (SystemId.Xbox, EmuControl.R2) => "Black", (SystemId.Xbox, EmuControl.Select) => "Back",
         (SystemId.Xbox, EmuControl.L) => "Left trigger", (SystemId.Xbox, EmuControl.R) => "Right trigger",
         (SystemId.Xbox, EmuControl.L3) => "Left stick click", (SystemId.Xbox, EmuControl.R3) => "Right stick click",
@@ -54,6 +55,6 @@ public static class ControlNames
     {
         SystemId.Nes => "NES", SystemId.Snes => "SNES", SystemId.Genesis => "Genesis", SystemId.N64 => "Nintendo 64", SystemId.Psp => "PSP",
         SystemId.GameBoy => "Game Boy", SystemId.GameBoyColor => "Game Boy Color", SystemId.Gba => "Game Boy Advance", SystemId.Ds => "Nintendo DS",
-        SystemId.Ps1 => "PlayStation", SystemId.Xbox => "Xbox", _ => system.ToString(),
+        SystemId.Ps1 => "PlayStation", SystemId.Xbox => "Xbox", SystemId.Vita => "PS Vita", _ => system.ToString(),
     };
 }

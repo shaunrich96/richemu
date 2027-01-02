@@ -22,7 +22,7 @@ public static class RomIdentifier
         // Disc images say on the inside which console they are for.
         [".cue"] = SystemId.Ps1, [".chd"] = SystemId.Ps1, [".gdi"] = SystemId.Dreamcast, [".cdi"] = SystemId.Dreamcast,
         [".gcm"] = SystemId.GameCube, [".rvz"] = SystemId.GameCube, [".gcz"] = SystemId.GameCube, [".wia"] = SystemId.GameCube, [".ciso"] = SystemId.GameCube,
-        [".xiso"] = SystemId.Xbox,
+        [".xiso"] = SystemId.Xbox, [".vpk"] = SystemId.Vita,
     };
     private const int LargestCartridge = 512 << 20; // the biggest Nintendo DS card
 
@@ -35,11 +35,14 @@ public static class RomIdentifier
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         string extension = Path.GetExtension(path);
         if (DiscIdentifier.MayBeDisc(path, file) && DiscIdentifier.Identify(path, file) is { } disc) return disc;
-        if (!extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+        bool vita = extension.Equals(".vpk", StringComparison.OrdinalIgnoreCase);
+        if (!vita && !extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
             return Extensions.TryGetValue(extension, out var known) && known.IsCartridge() | known == SystemId.Psp ? Identify(file, known) : null;
         try
         {
             using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+            if (VitaFiles.Read(zip) is { } app) return new RomIdentity(SystemId.Vita, "vita-" + app.Id.ToLowerInvariant(), [app.Id.ToUpperInvariant()], app.Title, app.IconPng);
+            if (vita) return null;
             foreach (var entry in zip.Entries)
             {
                 if (!Extensions.TryGetValue(Path.GetExtension(entry.Name), out var system) || !system.IsCartridge()) continue;

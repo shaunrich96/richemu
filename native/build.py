@@ -153,6 +153,22 @@ def build_xemu(extra):
         zipfile.ZipFile(io.BytesIO(data)).extract("xbox_hdd.qcow2", dist / "resources/xemu")
 
 
+def build_vita3k(extra):
+    """Vita3K's own build, with native/vita3k/engine.cmake in place of its window. Needs OpenSSL, and GCC 14 or Visual Studio 2022."""
+    source, out = stage("vita3k"), ROOT / f"build/vita3k-{RID}"
+    off = [f"-DSDL_{part}=OFF" for part in "VIDEO RENDER GPU TRAY DIALOG SHARED".split()]
+    run("cmake", "-S", source, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DUSE_LTO=NEVER", "-DUSE_DISCORD_RICH_PRESENCE=OFF", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+        f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", "-DSDL_UNIX_CONSOLE_BUILD=ON", "-DSDL_STATIC=ON", *off, *extra)
+    run("cmake", "--build", out, "--target", "richemu_vita3k", "--parallel", JOBS)
+    dist = publish(out, "richemu_vita3k")
+    shaders = dist / "resources/vita3k/shaders-builtin"
+    shutil.rmtree(shaders, ignore_errors=True)
+    shutil.copytree(source / "vita3k/shaders-builtin", shaders)
+    (dist / "resources/vita3k/icons").mkdir(exist_ok=True)
+    for trophy in ("bronze", "silver", "gold", "platinum"):
+        shutil.copyfile(source / f"vita3k/icons/{trophy}.png", dist / f"resources/vita3k/icons/{trophy}.png")
+
+
 def build_plain(name, folder, patched=False):
     """Engines that native/<name>/CMakeLists.txt knows how to build."""
     def build(extra):
@@ -173,7 +189,7 @@ def build_achievements(extra):
 
 
 if __name__ == "__main__":
-    {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "xemu": build_xemu, "achievements": build_achievements,
+    {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "xemu": build_xemu, "vita3k": build_vita3k, "achievements": build_achievements,
      "mgba": build_plain("mgba", "mgba"), "melonds": build_plain("melonds", "melonDS"),
      "pcsx": build_plain("pcsx", "pcsx_rearmed"), "ymir": build_plain("ymir", "ymir"),
      "flycast": build_plain("flycast", "flycast", patched=True)}[sys.argv[1]](sys.argv[2:])

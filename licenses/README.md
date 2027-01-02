@@ -19,6 +19,7 @@ Every game runs in a process of its own with one engine, so xemu is never combin
 | Flycast 2.7 (Dreamcast) | GPL 2.0 or later, `Flycast.txt` |
 | Dolphin 2612 (GameCube) | GPL 2.0 or later, `Dolphin.txt` |
 | xemu 0.8.141 (Xbox) | GPL 2.0 as a whole, `xemu.txt`; many files allow later versions |
+| Vita3K, commit 22790fd (PS Vita), with FFmpeg, OpenSSL, 7-Zip, Boost and other libraries in it | GPL 2.0 or later, `Vita3K.txt`; used here under version 3, which OpenSSL's Apache 2.0 license needs |
 | Empty Xbox disk from xemu-hdd-image | made by the xemu project, without Microsoft's files |
 | rcheevos 12.5.0 (RetroAchievements) | MIT, `rcheevos.txt` |
 | Game names and details from libretro-database | CC BY-SA 4.0, `game-data.md` |

@@ -30,7 +30,7 @@ public sealed class ControlsMenu(MappingStore mappings, PadManager pads, Menu me
     private int Players => System switch
     {
         SystemId.N64 or SystemId.Dreamcast or SystemId.GameCube or SystemId.Xbox => 4,
-        SystemId.Psp or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds => 1, _ => 2,
+        SystemId.Psp or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds or SystemId.Vita => 1, _ => 2,
      };
 
     private string EditGuid => _editKeyboard ? MappingStore.Keyboard : _pads.Pads.FirstOrDefault(p => p.Player == _editPlayer)?.Guid ?? "default";

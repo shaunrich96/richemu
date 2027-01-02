@@ -54,8 +54,9 @@ public sealed unsafe partial class PlayerHost
     private MenuPage MainPage() => _coop is { IsHost: false } ? VisitorPage() : new("Paused",
     [
         new("Resume") { Select = Resume },
-        new("Save state") { Select = () => _menu.Open(() => SlotsPage(saving: true)) },
-        new("Load state") { Select = () => _menu.Open(() => SlotsPage(saving: false)) },
+        .. _game.System.HasStates() ? (MenuItem[])[
+            new("Save state") { Select = () => _menu.Open(() => SlotsPage(saving: true)) },
+            new("Load state") { Select = () => _menu.Open(() => SlotsPage(saving: false)) }] : [],
         new("Controls") { Select = () => _menu.Open(_controls.Page) },
         new("Trophies") { Select = () => _menu.Open(TrophiesPage) },
         new("Display and sound") { Select = () => _menu.Open(DisplayPage) },

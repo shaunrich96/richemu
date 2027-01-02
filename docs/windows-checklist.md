@@ -6,6 +6,8 @@ These need your PC, your controller or your account, so they could not be done w
 2. Plug in the 8BitDo Ultimate 2C Wired. The library should say it is connected, and the D-pad and A should work.
 3. Add your games folder. Names and box art should appear.
 4. Play one game for each console. Check picture, sound and speed.
+   Xbox: put the console's boot ROM and BIOS in a folder named `xbox` in the BIOS folder first (Settings opens it).
+   PS Vita: put `PSVUPDAT.PUP` and `PSP2UPDAT.PUP` from Sony's website in the BIOS folder first. The first start of a game takes longer, because both are unpacked.
 5. Hold View + Menu for half a second to pause. Open Controls and remap a button.
 6. In Controls, press L4 and R4 and see whether "Pressed now" shows anything new.
 7. Unplug the controller during a game. It should pause, then carry on when plugged back in.

@@ -120,9 +120,20 @@ public sealed class DiscTests : IDisposable
         Check(whole, SystemId.Xbox, "xbox-4d530004", "MS004");
     }
 
+    [Fact]
+    public void Vita_games_as_packages_and_archives()
+    {
+        foreach (string name in new[] { "a.vpk", "b.zip" })
+        {
+            string path = _folder.File(name, TestRom.Program("Vita.vpk"));
+            Check(path, SystemId.Vita, "vita-rich00001", "RICH00001");
+            Assert.Equal("RichEMU test", RomIdentifier.Identify(path)!.EmbeddedTitle);
+        }
+    }
+
     [Theory]
     [InlineData(".iso"), InlineData(".cue"), InlineData(".chd"), InlineData(".gdi"), InlineData(".cdi"), InlineData(".bin"), InlineData(".gcm"),
-     InlineData(".rvz"), InlineData(".gcz"), InlineData(".wia"), InlineData(".ciso"), InlineData(".pbp"), InlineData(".xiso")]
+     InlineData(".rvz"), InlineData(".gcz"), InlineData(".wia"), InlineData(".ciso"), InlineData(".pbp"), InlineData(".xiso"), InlineData(".vpk")]
     public void Files_that_are_not_games_are_passed_over(string type)
     {
         Assert.Null(RomIdentifier.Identify(_folder.File("empty" + type, [])));

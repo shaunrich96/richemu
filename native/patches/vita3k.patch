@@ -1,0 +1,857 @@
+diff --git a/vita3k/CMakeLists.txt b/vita3k/CMakeLists.txt
+index a364b3c..62e1b5a 100644
+--- a/vita3k/CMakeLists.txt
++++ b/vita3k/CMakeLists.txt
+@@ -38,7 +38,7 @@ if(NOT MSVC)
+ 	add_compile_options(-Wformat -Werror=format-security)
+ endif()
+ 
+-if(NOT ANDROID)
++if(NOT ANDROID AND NOT RICHEMU_NATIVE_DIR)
+ 	include(${CMAKE_SOURCE_DIR}/cmake/qt6.cmake)
+ endif()
+ 
+@@ -57,7 +57,7 @@ add_subdirectory(display)
+ add_subdirectory(features)
+ add_subdirectory(glutil)
+ add_subdirectory(updater)
+-if(NOT ANDROID)
++if(NOT ANDROID AND NOT RICHEMU_NATIVE_DIR)
+ 	add_subdirectory(gui-qt)
+ endif()
+ add_subdirectory(gxm)
+@@ -89,6 +89,11 @@ add_subdirectory(gdbstub)
+ add_subdirectory(packages)
+ add_subdirectory(vkutil)
+ 
++if(RICHEMU_NATIVE_DIR)
++	include(${RICHEMU_NATIVE_DIR}/vita3k/engine.cmake)
++	return()
++endif()
++
+ if(ANDROID)
+ 	add_library(vita3k SHARED
+ 		android/jni/android_state.cpp
+diff --git a/vita3k/audio/include/audio/state.h b/vita3k/audio/include/audio/state.h
+index 6b41061..e104bdb 100644
+--- a/vita3k/audio/include/audio/state.h
++++ b/vita3k/audio/include/audio/state.h
+@@ -87,6 +87,8 @@ public:
+ struct AudioState {
+     //  the adapter must be before out_ports for the destructors to work correctly
+     std::unique_ptr<AudioAdapter> adapter;
++    // RichEMU: makes the adapter that hands the sound over, in place of SDL or Cubeb
++    std::function<std::unique_ptr<AudioAdapter>(AudioState &)> make_adapter;
+     std::mutex mutex;
+     int next_port_id = 1;
+     AudioOutPortPtrs out_ports;
+diff --git a/vita3k/audio/src/audio.cpp b/vita3k/audio/src/audio.cpp
+index a44df03..ac3cbfa 100644
+--- a/vita3k/audio/src/audio.cpp
++++ b/vita3k/audio/src/audio.cpp
+@@ -68,7 +68,9 @@ void AudioState::set_backend(const std::string &adapter_name) {
+     // first delete all ports then delete the backend
+     out_ports.clear();
+     adapter.reset();
+-    if (adapter_name == "SDL") {
++    if (make_adapter) {
++        adapter = make_adapter(*this);
++    } else if (adapter_name == "SDL") {
+         adapter = std::make_unique<SDLAudioAdapter>(*this);
+     } else if (adapter_name == "Cubeb") {
+         adapter = std::make_unique<CubebAudioAdapter>(*this);
+diff --git a/vita3k/display/include/display/state.h b/vita3k/display/include/display/state.h
+index c38a38f..ab616fb 100644
+--- a/vita3k/display/include/display/state.h
++++ b/vita3k/display/include/display/state.h
+@@ -22,6 +22,7 @@
+ #include <util/types.h>
+ 
+ #include <atomic>
++#include <functional>
+ #include <memory>
+ #include <mutex>
+ #include <thread>
+@@ -56,6 +57,8 @@ struct DisplayState {
+ 
+     std::unique_ptr<std::thread> vblank_thread;
+     std::atomic<bool> abort{ false };
++    // RichEMU: returns when the next frame should begin, in place of the clock
++    std::function<void()> wait_host_frame;
+     std::atomic<std::uint64_t> vblank_count{ 0 };
+     // The UID of the kernel's event pulsed at each vblank, which the display waits wait on and the
+     // vblank start callbacks are registered to
+diff --git a/vita3k/display/src/display.cpp b/vita3k/display/src/display.cpp
+index ad61475..46e382b 100644
+--- a/vita3k/display/src/display.cpp
++++ b/vita3k/display/src/display.cpp
+@@ -127,6 +127,11 @@ static void vblank_sync_thread(EmuEnvState &emuenv) {
+             if (const SimpleEventRef event = emuenv.kernel.kernel_objects.find<SimpleEvent>(display.vblank_event))
+                 event->pulse_and_notify(VBLANK_EVENT_BIT, 0);
+         }
++        // RichEMU's frames are the vblanks, so that pausing and fast forwarding need nothing else
++        if (display.wait_host_frame) {
++            display.wait_host_frame();
++            continue;
++        }
+         const uint64_t now = steady_time_us();
+         // rounded up, so the sleep never ends just before the vblank
+         const uint64_t next_vblank = ((now * rate / 1000000 + 1) * 1000000 + rate - 1) / rate;
+diff --git a/vita3k/renderer/include/renderer/frame_host.h b/vita3k/renderer/include/renderer/frame_host.h
+index d5b8a95..e97da97 100644
+--- a/vita3k/renderer/include/renderer/frame_host.h
++++ b/vita3k/renderer/include/renderer/frame_host.h
+@@ -111,6 +111,10 @@ public:
+ 
+     virtual void destroy_render_context() {
+     }
++
++    // RichEMU has no window of its own here: each finished picture is given to it, as rows of RGBA8 pixels
++    virtual void show_picture(const uint32_t *pixels, uint32_t width, uint32_t height) {
++    }
+ };
+ 
+ } // namespace renderer
+diff --git a/vita3k/renderer/include/renderer/vulkan/screen_renderer.h b/vita3k/renderer/include/renderer/vulkan/screen_renderer.h
+index b336aaf..c684eb3 100644
+--- a/vita3k/renderer/include/renderer/vulkan/screen_renderer.h
++++ b/vita3k/renderer/include/renderer/vulkan/screen_renderer.h
+@@ -38,23 +38,20 @@ class ScreenRenderer {
+ public:
+     VKState &state;
+ 
+-    vk::SurfaceKHR surface;
+-    vk::SwapchainKHR swapchain;
+-
+     vk::SurfaceCapabilitiesKHR surface_capabilities;
+     vk::SurfaceFormatKHR surface_format;
+-    vk::PresentModeKHR present_mode{};
+     vk::Extent2D extent;
+     // aspect ratio of the frame being presented, the surface cache can clamp the viewport it is sourced from
+     float frame_aspect = static_cast<float>(DEFAULT_RES_WIDTH) / DEFAULT_RES_HEIGHT;
+     uint32_t swapchain_size{};
++    // RichEMU: our own images stand in for a window's, and each is copied to memory once drawn
++    std::vector<vkutil::Image> pictures;
++    std::vector<vkutil::Buffer> readbacks;
+     std::vector<vk::Image> swapchain_images;
+     std::vector<vk::ImageView> swapchain_views;
+     std::vector<vk::Framebuffer> swapchain_framebuffers;
+     std::vector<vk::CommandBuffer> command_buffers;
+     std::vector<vk::Fence> fences;
+-    std::vector<vk::Semaphore> image_acquired_semaphores;
+-    std::vector<vk::Semaphore> image_ready_semaphores;
+ 
+     // renderpass used when no effect is done previously (clear the swapchain content)
+     vk::RenderPass default_render_pass;
+@@ -82,12 +79,9 @@ public:
+     int current_frame = 0;
+     // set when the swapchain needs to be rebuilt before the next acquire
+     bool need_rebuild = false;
+-    // set when we also need to recreate the surface before rebuilding swapchain
+-    bool need_surface_recreate = false;
+ 
+     ScreenRenderer(VKState &state);
+ 
+-    bool create();
+     // called after the logical device has been created
+     bool setup();
+     void cleanup();
+@@ -107,8 +101,6 @@ private:
+     void copy_to_vao(const void *data);
+     void create_surface_image();
+     void destroy_swapchain();
+-    // Destroys the surface through whatever made it
+-    void destroy_surface();
+     bool ensure_swapchain();
+     bool rebuild_swapchain_if_visible();
+     bool surface_matches_window_size();
+diff --git a/vita3k/renderer/src/vulkan/renderer.cpp b/vita3k/renderer/src/vulkan/renderer.cpp
+index c558563..77fea0f 100644
+--- a/vita3k/renderer/src/vulkan/renderer.cpp
++++ b/vita3k/renderer/src/vulkan/renderer.cpp
+@@ -159,7 +159,6 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_report_callback(
+ }
+ 
+ const static std::vector<const char *> required_device_extensions = {
+-    vk::KHRSwapchainExtensionName,
+     // needed in order to use storage buffers
+     vk::KHRStorageBufferStorageClassExtensionName,
+     // needed in order to use negative viewport height
+@@ -226,53 +225,6 @@ static bool detect_patch_bcn(bool *support_dxt) {
+ }
+ #endif
+ 
+-#if defined(__linux__) && !defined(__ANDROID__)
+-static bool has_instance_extension(const std::vector<vk::ExtensionProperties> &available_extensions, const std::string_view target_name) {
+-    return std::ranges::find_if(available_extensions, [&](const vk::ExtensionProperties &ext) {
+-        return std::string_view(ext.extensionName.data()) == target_name;
+-    }) != available_extensions.end();
+-}
+-
+-static bool select_linux_surface_extension(VKState &vk_state, const renderer::DisplayHandle &display_handle, std::vector<const char *> &instance_extensions) {
+-    const auto available_extensions = vk::enumerateInstanceExtensionProperties();
+-
+-#if defined(HAVE_WAYLAND)
+-    if (std::holds_alternative<renderer::WaylandDisplayHandle>(display_handle)) {
+-        if (!has_instance_extension(available_extensions, vk::KHRWaylandSurfaceExtensionName)) {
+-            LOG_ERROR("Could not find Vulkan instance extension {}", vk::KHRWaylandSurfaceExtensionName);
+-            return false;
+-        }
+-        vk_state.linux_surface_type = LinuxSurfaceType::Wayland;
+-        instance_extensions.push_back(vk::KHRWaylandSurfaceExtensionName);
+-        return true;
+-    }
+-#endif
+-
+-#if defined(HAVE_X11)
+-    if (const auto *x11 = std::get_if<renderer::X11DisplayHandle>(&display_handle)) {
+-        if (has_instance_extension(available_extensions, vk::KHRXlibSurfaceExtensionName)) {
+-            vk_state.linux_surface_type = LinuxSurfaceType::Xlib;
+-            instance_extensions.push_back(vk::KHRXlibSurfaceExtensionName);
+-            return true;
+-        }
+-#if defined(VK_USE_PLATFORM_XCB_KHR)
+-        if (x11->connection && has_instance_extension(available_extensions, "VK_KHR_xcb_surface")) {
+-            vk_state.linux_surface_type = LinuxSurfaceType::Xcb;
+-            instance_extensions.push_back("VK_KHR_xcb_surface");
+-            LOG_INFO("Falling back to XCB Vulkan surface extension");
+-            return true;
+-        }
+-#endif
+-        LOG_ERROR("Could not find a supported Vulkan surface extension for X11 (tried xlib then xcb)");
+-        return false;
+-    }
+-#endif
+-
+-    LOG_ERROR("Unsupported display handle on Linux");
+-    return false;
+-}
+-#endif
+-
+ static bool device_is_compatible(const vk::PhysicalDevice &device) {
+     const std::vector<vk::ExtensionProperties> available_extensions = device.enumerateDeviceExtensionProperties();
+ 
+@@ -310,7 +262,7 @@ static bool select_queues(VKState &vk_state,
+ #ifndef __ANDROID__
+             && (queue_family.queueFlags & vk::QueueFlagBits::eTransfer)
+ #endif
+-            && vk_state.physical_device.getSurfaceSupportKHR(i, vk_state.screen_renderer.surface)) {
++        ) {
+             vk::DeviceQueueCreateInfo queue_create_info{
+                 .queueFamilyIndex = i,
+                 .queueCount = queue_family.queueCount,
+@@ -409,25 +361,6 @@ bool VKState::create(std::unique_ptr<renderer::State> &state, const Config &conf
+ 
+         std::vector<const char *> instance_extensions;
+         instance_extensions.reserve(8);
+-        auto *frame_host = this->renderer::State::frame;
+-        if (const auto *provider = frame_host->vulkan_surface_provider()) {
+-            instance_extensions = provider->instance_extensions();
+-            if (instance_extensions.empty()) {
+-                LOG_ERROR("The window gave no Vulkan instance extensions for its surface");
+-                return false;
+-            }
+-        } else {
+-            instance_extensions.push_back(vk::KHRSurfaceExtensionName);
+-#ifdef _WIN32
+-            instance_extensions.push_back(vk::KHRWin32SurfaceExtensionName);
+-#elif defined(__APPLE__)
+-            instance_extensions.push_back(vk::EXTMetalSurfaceExtensionName);
+-#elif !defined(__ANDROID__)
+-            if (!select_linux_surface_extension(*this, frame_host->handle(), instance_extensions))
+-                return false;
+-#endif
+-        }
+-
+         const std::set<std::string> optional_instance_extensions = {
+             vk::KHRGetPhysicalDeviceProperties2ExtensionName,
+             vk::KHRExternalMemoryCapabilitiesExtensionName,
+@@ -551,10 +484,6 @@ bool VKState::create(std::unique_ptr<renderer::State> &state, const Config &conf
+         }
+     }
+ 
+-    // Create Surface
+-    if (!screen_renderer.create())
+-        return false;
+-
+     // Select Physical Device
+     {
+         std::vector<vk::PhysicalDevice> physical_devices = instance.enumeratePhysicalDevices();
+@@ -648,12 +577,6 @@ bool VKState::create(std::unique_ptr<renderer::State> &state, const Config &conf
+             return false;
+         }
+ 
+-        if (!physical_device.getSurfaceSupportKHR(
+-                general_family_index, screen_renderer.surface)) {
+-            LOG_ERROR("Failed to select a Vulkan queue that supports presentation. This is likely a bug.");
+-            return false;
+-        }
+-
+         // use these features (because they are used by the vita GPU) if they are available
+         vk::PhysicalDeviceFeatures enabled_features{
+             .fillModeNonSolid = physical_device_features.fillModeNonSolid,
+diff --git a/vita3k/renderer/src/vulkan/screen_renderer.cpp b/vita3k/renderer/src/vulkan/screen_renderer.cpp
+index 99259fe..1a8586e 100644
+--- a/vita3k/renderer/src/vulkan/screen_renderer.cpp
++++ b/vita3k/renderer/src/vulkan/screen_renderer.cpp
+@@ -24,23 +24,6 @@
+ #include <cstdint>
+ #include <exception>
+ 
+-#ifdef _WIN32
+-#include <vulkan/vulkan_win32.h>
+-#elif defined(__APPLE__)
+-#include <vkutil/native_surface.h>
+-#include <vulkan/vulkan_metal.h>
+-#elif defined(__linux__) && !defined(__ANDROID__)
+-#if defined(HAVE_X11)
+-#include <vulkan/vulkan_xlib.h>
+-#if defined(VK_USE_PLATFORM_XCB_KHR)
+-#include <vulkan/vulkan_xcb.h>
+-#endif
+-#endif
+-#if defined(HAVE_WAYLAND)
+-#include <vulkan/vulkan_wayland.h>
+-#endif
+-#endif
+-
+ #ifdef __ANDROID__
+ #include <jni.h>
+ 
+@@ -73,88 +56,7 @@ ScreenRenderer::ScreenRenderer(VKState &state)
+     : state(state) {
+ }
+ 
+-bool ScreenRenderer::create() {
+-    if (this->surface)
+-        destroy_surface();
+-
+-    auto *frame_host = static_cast<renderer::State &>(state).frame;
+-
+-    const renderer::DisplayHandle display_handle = frame_host->handle();
+-    bool surface_created = false;
+-
+-    if (const auto *provider = frame_host->vulkan_surface_provider()) {
+-        this->surface = vk::SurfaceKHR(provider->create_surface(static_cast<VkInstance>(state.instance)));
+-        if (!this->surface)
+-            return false;
+-        surface_created = true;
+-    } else if (const auto *handle = std::get_if<renderer::Win32DisplayHandle>(&display_handle)) {
+-#ifdef _WIN32
+-        vk::Win32SurfaceCreateInfoKHR create_info{};
+-        create_info.hinstance = GetModuleHandle(nullptr);
+-        create_info.hwnd = reinterpret_cast<HWND>(handle->hwnd);
+-        this->surface = state.instance.createWin32SurfaceKHR(create_info);
+-        surface_created = true;
+-#endif
+-    } else if (const auto *handle = std::get_if<renderer::MacOSDisplayHandle>(&display_handle)) {
+-#ifdef __APPLE__
+-        void *metal_layer = get_metal_layer_from_view(handle->view);
+-        if (!metal_layer) {
+-            LOG_ERROR("Failed to get CAMetalLayer from NSView");
+-            return false;
+-        }
+-
+-        vk::MetalSurfaceCreateInfoEXT create_info{};
+-        create_info.pLayer = static_cast<const CAMetalLayer *>(metal_layer);
+-        this->surface = state.instance.createMetalSurfaceEXT(create_info);
+-        surface_created = true;
+-#endif
+-    } else if (const auto *handle = std::get_if<renderer::WaylandDisplayHandle>(&display_handle)) {
+-#if defined(HAVE_WAYLAND)
+-        vk::WaylandSurfaceCreateInfoKHR create_info{};
+-        create_info.display = static_cast<struct wl_display *>(handle->display);
+-        create_info.surface = static_cast<struct wl_surface *>(handle->surface);
+-        this->surface = state.instance.createWaylandSurfaceKHR(create_info);
+-        surface_created = true;
+-#endif
+-    } else if (const auto *handle = std::get_if<renderer::X11DisplayHandle>(&display_handle)) {
+-#if defined(HAVE_X11)
+-        if (state.linux_surface_type == LinuxSurfaceType::Xlib && handle->display) {
+-            vk::XlibSurfaceCreateInfoKHR create_info{};
+-            create_info.dpy = static_cast<Display *>(handle->display);
+-            create_info.window = static_cast<Window>(handle->window);
+-            this->surface = state.instance.createXlibSurfaceKHR(create_info);
+-            surface_created = true;
+-        }
+-#if defined(VK_USE_PLATFORM_XCB_KHR)
+-        else if (state.linux_surface_type == LinuxSurfaceType::Xcb && handle->connection) {
+-            vk::XcbSurfaceCreateInfoKHR create_info{};
+-            create_info.connection = static_cast<xcb_connection_t *>(handle->connection);
+-            create_info.window = static_cast<xcb_window_t>(handle->window);
+-            this->surface = state.instance.createXcbSurfaceKHR(create_info);
+-            surface_created = true;
+-        }
+-#endif
+-#endif
+-    }
+-
+-    if (!surface_created) {
+-        LOG_ERROR("Failed to create Vulkan surface from frame host");
+-        return false;
+-    }
+-
+-    if (!this->surface) {
+-        LOG_ERROR("Failed to create Vulkan surface from native window handle");
+-        return false;
+-    }
+-
+-    return true;
+-}
+-
+ bool ScreenRenderer::setup() {
+-    const auto surface_formats = state.physical_device.getSurfaceFormatsKHR(surface);
+-
+-    bool surface_format_found = false;
+-
+     // check for linear filtering on depth support
+     // usefull because some device crashed if it's not supported
+     const vk::FormatProperties d24u8_support = state.physical_device.getFormatProperties(vk::Format::eD24UnormS8Uint);
+@@ -163,25 +65,11 @@ bool ScreenRenderer::setup() {
+     bool support_d24u8 = static_cast<bool>(d24u8_support.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment);
+     bool support_d32u8 = static_cast<bool>(d32u8_support.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment);
+ 
+-    for (const auto &format : surface_formats) {
+-        // actually we don't care that much because we will just be copying what the game rendered
+-        // Prefer RGBA8 because the FSR storage-image shader has an rgba8 format qualifier.
+-        if (format.format == vk::Format::eR8G8B8A8Unorm
+-            && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
+-            surface_format = format;
+-            surface_format_found = true;
+-            break;
+-        }
+-
+-        // Keep BGRA8 as a fallback for devices without an RGBA8 surface format.
+-        if (!surface_format_found && format.format == vk::Format::eB8G8R8A8Unorm
+-            && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
+-            surface_format = format;
+-            surface_format_found = true;
+-        }
+-    }
+-    if (!surface_format_found)
+-        surface_format = surface_formats[0];
++    // the FSR shaders write to an rgba8 storage image
++    surface_format = vk::SurfaceFormatKHR{ vk::Format::eR8G8B8A8Unorm, vk::ColorSpaceKHR::eSrgbNonlinear };
++    surface_capabilities.supportedUsageFlags = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferSrc;
++    if (state.physical_device.getFormatProperties(surface_format.format).optimalTilingFeatures & vk::FormatFeatureFlagBits::eStorageImage)
++        surface_capabilities.supportedUsageFlags |= vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferDst;
+ 
+     if (support_d32u8) {
+         LOG_INFO_ONCE("Your device support high deep stencil quality");
+@@ -198,36 +86,6 @@ bool ScreenRenderer::setup() {
+     if (!state.can_scale_depth)
+         LOG_WARN_ONCE("The GPU can't scale depth and stencil, so they are not stored to memory with another resolution");
+ 
+-    // preferred order : mailbox > fifo_relaxed > fifo > whatever
+-    // the only drawback for mailbox is that it draws more power, so maybe on a portable device use something else
+-    // this one should always be available
+-    present_mode = vk::PresentModeKHR::eImmediate;
+-    if (state.is_adreno_stock) {
+-        // Stock Adreno drivers (notably Adreno 610/685) can stay at ~100% GPU
+-        // with mailbox and freeze the device. FIFO is guaranteed by the Vulkan
+-        // spec and throttles presentation to the display refresh rate.
+-        present_mode = vk::PresentModeKHR::eFifo;
+-    } else {
+-        const auto present_modes = state.physical_device.getSurfacePresentModesKHR(surface);
+-        for (const auto &mode : present_modes) {
+-            if (mode == vk::PresentModeKHR::eMailbox) {
+-                present_mode = mode;
+-                break;
+-            }
+-
+-            if (mode == vk::PresentModeKHR::eFifoRelaxed) {
+-                present_mode = mode;
+-            }
+-            if (present_mode == vk::PresentModeKHR::eFifoRelaxed)
+-                continue;
+-
+-            if (mode == vk::PresentModeKHR::eFifo) {
+-                present_mode = mode;
+-            }
+-        }
+-    }
+-    LOG_INFO("Present mode: {}", vk::to_string(present_mode));
+-
+     create_render_pass();
+ 
+     create_swapchain();
+@@ -242,74 +100,29 @@ bool ScreenRenderer::setup() {
+ }
+ 
+ void ScreenRenderer::create_swapchain() {
+-    surface_capabilities = state.physical_device.getSurfaceCapabilitiesKHR(surface);
+-
+-    if (surface_capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max()) {
+-        extent = surface_capabilities.currentExtent;
+-    } else {
+-        auto *frame_host = static_cast<renderer::State &>(state).frame;
+-        extent.width = std::clamp<uint32_t>(static_cast<uint32_t>(frame_host->drawable_width()), surface_capabilities.minImageExtent.width, surface_capabilities.maxImageExtent.width);
+-        extent.height = std::clamp<uint32_t>(static_cast<uint32_t>(frame_host->drawable_height()), surface_capabilities.minImageExtent.height, surface_capabilities.maxImageExtent.height);
+-    }
+-
++    auto *frame_host = static_cast<renderer::State &>(state).frame;
++    extent.width = static_cast<uint32_t>(frame_host->drawable_width());
++    extent.height = static_cast<uint32_t>(frame_host->drawable_height());
+     if (extent.width == 0 || extent.height == 0)
+         return;
+ 
+-    swapchain_size = surface_capabilities.minImageCount + 1;
+-    if (surface_capabilities.maxImageCount != 0)
+-        swapchain_size = std::min(swapchain_size, surface_capabilities.maxImageCount);
+-
+-    // Create Swapchain
+-    {
+-        vk::ImageUsageFlags surface_usage = vk::ImageUsageFlagBits::eColorAttachment;
+-        vk::ImageUsageFlags fsr_flags = vk::ImageUsageFlagBits::eTransferDst;
+-        if (!state.is_adreno_turnip)
+-            // workaround for a Turnip driver bug: adding storage flag here breaks the swapchain
+-            // and fsr works fine without this flag on Adreno
+-            fsr_flags |= vk::ImageUsageFlagBits::eStorage;
+-
+-        if (surface_capabilities.supportedUsageFlags & vk::ImageUsageFlagBits::eStorage)
+-            // needed for FSR
+-            surface_usage |= fsr_flags;
+-
+-        vk::CompositeAlphaFlagBitsKHR comp_alpha = vk::CompositeAlphaFlagBitsKHR::eOpaque;
+-        if (!(surface_capabilities.supportedCompositeAlpha & comp_alpha))
+-            comp_alpha = vk::CompositeAlphaFlagBitsKHR::eInherit;
+-
+-        vk::SwapchainCreateInfoKHR swapchain_info{
+-            .surface = surface,
+-            .minImageCount = swapchain_size,
+-            .imageFormat = surface_format.format,
+-            .imageColorSpace = surface_format.colorSpace,
+-            .imageExtent = extent,
+-            .imageArrayLayers = 1,
+-            .imageUsage = surface_usage,
+-            .imageSharingMode = vk::SharingMode::eExclusive,
+-            .preTransform = vk::SurfaceTransformFlagBitsKHR::eIdentity,
+-            .compositeAlpha = comp_alpha,
+-            .presentMode = present_mode,
+-            .clipped = true,
+-        };
+-
+-        swapchain = state.device.createSwapchainKHR(swapchain_info);
+-    }
+-
+-    // Get Swapchain Images
+-    swapchain_images = state.device.getSwapchainImagesKHR(swapchain);
+-    swapchain_size = swapchain_images.size();
+-
+-    // Get Image views
+-    swapchain_views.resize(swapchain_size);
++    swapchain_size = 2;
++    pictures.clear();
++    readbacks.clear();
++    swapchain_images.clear();
++    swapchain_views.clear();
+     for (uint32_t i = 0; i < swapchain_size; i++) {
+-        vk::ImageViewCreateInfo view_info{
+-            .image = swapchain_images[i],
+-            .viewType = vk::ImageViewType::e2D,
+-            .format = surface_format.format,
+-            .components = vkutil::default_comp_mapping,
+-            .subresourceRange = vkutil::color_subresource_range
++        auto &picture = pictures.emplace_back(extent.width, extent.height, surface_format.format);
++        picture.init_image(surface_capabilities.supportedUsageFlags);
++        swapchain_images.push_back(picture.image);
++        swapchain_views.push_back(picture.view);
++
++        auto &readback = readbacks.emplace_back(static_cast<vk::DeviceSize>(extent.width) * extent.height * 4);
++        constexpr vma::AllocationCreateInfo read_alloc{
++            .flags = vma::AllocationCreateFlagBits::eHostAccessRandom | vma::AllocationCreateFlagBits::eMapped,
++            .usage = vma::MemoryUsage::eAuto,
+         };
+-
+-        swapchain_views[i] = state.device.createImageView(view_info);
++        readback.init_buffer(vk::BufferUsageFlagBits::eTransferDst, read_alloc);
+     }
+ 
+     swapchain_framebuffers.resize(swapchain_size);
+@@ -344,14 +157,15 @@ void ScreenRenderer::destroy_swapchain() {
+         state.device.destroy(framebuffer);
+     swapchain_framebuffers.clear();
+ 
+-    for (vk::ImageView view : swapchain_views)
+-        state.device.destroy(view);
++    // the views belong to the pictures
+     swapchain_views.clear();
+-
+-    if (swapchain) {
+-        state.device.destroySwapchainKHR(swapchain);
+-        swapchain = nullptr;
+-    }
++    swapchain_images.clear();
++    for (auto &picture : pictures)
++        picture.destroy();
++    pictures.clear();
++    for (auto &readback : readbacks)
++        readback.destroy();
++    readbacks.clear();
+ }
+ 
+ void ScreenRenderer::cleanup() {
+@@ -368,9 +182,7 @@ void ScreenRenderer::cleanup() {
+         vita_surface_staging = nullptr;
+     }
+ 
+-    for (vk::Framebuffer fb : swapchain_framebuffers)
+-        state.device.destroy(fb);
+-    swapchain_framebuffers.clear();
++    destroy_swapchain();
+ 
+     state.device.destroy(default_render_pass);
+     default_render_pass = nullptr;
+@@ -382,36 +194,11 @@ void ScreenRenderer::cleanup() {
+     stock_adreno_pass = nullptr;
+ #endif
+ 
+-    for (vk::ImageView view : swapchain_views)
+-        state.device.destroy(view);
+-    swapchain_views.clear();
+-
+-    state.device.destroy(swapchain);
+-    swapchain = nullptr;
+-
+-    for (uint32_t i = 0; i <= swapchain_size; i++) {
+-        if (i != swapchain_size)
+-            state.device.destroy(fences[i]);
+-
+-        state.device.destroy(image_acquired_semaphores[i]);
+-        state.device.destroy(image_ready_semaphores[i]);
+-    }
++    for (vk::Fence fence : fences)
++        state.device.destroy(fence);
+     fences.clear();
+-    image_acquired_semaphores.clear();
+-    image_ready_semaphores.clear();
+ 
+     command_buffers.clear();
+-
+-    destroy_surface();
+-}
+-
+-void ScreenRenderer::destroy_surface() {
+-    const auto *frame_host = static_cast<renderer::State &>(state).frame;
+-    if (const auto *provider = frame_host->vulkan_surface_provider())
+-        provider->destroy_surface(static_cast<VkInstance>(state.instance), static_cast<VkSurfaceKHR>(surface));
+-    else
+-        state.instance.destroySurfaceKHR(surface);
+-    surface = nullptr;
+ }
+ 
+ static constexpr uint64_t next_image_timeout = std::numeric_limits<uint64_t>::max();
+@@ -424,44 +211,14 @@ bool ScreenRenderer::acquire_swapchain_image() {
+         return false;
+     }
+ 
+-    vk::Result acquire_result = vk::Result::eErrorOutOfDateKHR;
+-
+-    current_frame++;
+-    if (current_frame == swapchain_size + 1)
+-        current_frame = 0;
+-
+     if (!ensure_swapchain()) {
+         current_cmd_buffer = nullptr;
+         swapchain_image_idx = 0xDEADBEAF;
+         return false;
+     }
+ 
+-    if (swapchain)
+-        acquire_result = state.device.acquireNextImageKHR(swapchain,
+-            next_image_timeout, image_acquired_semaphores[current_frame], vk::Fence(), &swapchain_image_idx);
+-
+-    const bool has_acquired_image = acquire_result == vk::Result::eSuccess || acquire_result == vk::Result::eSuboptimalKHR;
+-    if (!has_acquired_image) {
+-        if (acquire_result == vk::Result::eTimeout || acquire_result == vk::Result::eNotReady) {
+-            current_cmd_buffer = nullptr;
+-            swapchain_image_idx = 0xDEADBEAF;
+-            return false;
+-        }
+-        if (acquire_result == vk::Result::eErrorOutOfDateKHR
+-            || acquire_result == vk::Result::eErrorSurfaceLostKHR) {
+-            need_rebuild = true;
+-            need_surface_recreate = acquire_result == vk::Result::eErrorSurfaceLostKHR;
+-        } else {
+-            LOG_WARN("Failed to get next image. Error: {}", vk::to_string(acquire_result));
+-        }
+-
+-        current_cmd_buffer = nullptr;
+-        swapchain_image_idx = 0xDEADBEAF;
+-        return false;
+-    }
+-
+-    if (acquire_result == vk::Result::eSuboptimalKHR)
+-        need_rebuild = !surface_matches_window_size();
++    current_frame = (current_frame + 1) % swapchain_size;
++    swapchain_image_idx = current_frame;
+ 
+     // wait for the previous frame using this image to finish
+     auto result = state.device.waitForFences(fences[swapchain_image_idx], VK_TRUE, next_image_timeout);
+@@ -544,44 +301,44 @@ void ScreenRenderer::swap_window() {
+ 
+     // first submit the command buffer
+     current_cmd_buffer.endRenderPass();
+-    current_cmd_buffer.end();
+-    vk::SubmitInfo submit_info{};
+-    std::array<vk::Semaphore, 1> wait_semaphores = { image_acquired_semaphores[current_frame] };
+-    std::array<vk::PipelineStageFlags, 1> dst_masks
+-        = { vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eTransfer };
+-    submit_info.setWaitSemaphores(wait_semaphores);
+-    submit_info.setWaitDstStageMask(dst_masks);
+-
+-    // Presentation may still be waiting on this semaphore after the submit fence signals.
+-    // Reuse it only when the same swapchain image is acquired again.
+-    submit_info.setSignalSemaphores(image_ready_semaphores[swapchain_image_idx]);
+-    submit_info.setCommandBuffers(current_cmd_buffer);
+ 
+-    // then present the surface
+-    vk::PresentInfoKHR present_info{
+-        .waitSemaphoreCount = 1,
+-        .pWaitSemaphores = &image_ready_semaphores[swapchain_image_idx],
+-        .swapchainCount = 1,
+-        .pSwapchains = &swapchain,
+-        .pImageIndices = &swapchain_image_idx,
++    // the render pass left the picture ready to be copied
++    const auto &readback = readbacks[swapchain_image_idx];
++    vk::ImageMemoryBarrier drawn{
++        .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
++        .dstAccessMask = vk::AccessFlagBits::eTransferRead,
++        .oldLayout = vk::ImageLayout::eTransferSrcOptimal,
++        .newLayout = vk::ImageLayout::eTransferSrcOptimal,
++        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
++        .image = swapchain_images[swapchain_image_idx],
++        .subresourceRange = vkutil::color_subresource_range
++    };
++    current_cmd_buffer.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, drawn);
++    vk::BufferImageCopy region{
++        .imageSubresource = vkutil::color_subresource_layer,
++        .imageExtent = { extent.width, extent.height, 1 }
++    };
++    current_cmd_buffer.copyImageToBuffer(swapchain_images[swapchain_image_idx], vk::ImageLayout::eTransferSrcOptimal, readback.buffer, region);
++    vk::MemoryBarrier copied{
++        .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
++        .dstAccessMask = vk::AccessFlagBits::eHostRead
+     };
++    current_cmd_buffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eHost, {}, copied, {}, {});
++    current_cmd_buffer.end();
+ 
+-    vk::Result result;
++    vk::SubmitInfo submit_info{};
++    submit_info.setCommandBuffers(current_cmd_buffer);
+     {
+         std::lock_guard<std::mutex> lock(state.queue_mutex);
+         state.general_queue.submit(submit_info, fences[swapchain_image_idx]);
+-        result = state.general_queue.presentKHR(&present_info);
+     }
+-    if (result == vk::Result::eSuboptimalKHR) {
+-        need_rebuild = !surface_matches_window_size();
+-    } else if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eErrorSurfaceLostKHR) {
+-        need_rebuild = true;
+-        need_surface_recreate = result == vk::Result::eErrorSurfaceLostKHR;
+-    } else if (result != vk::Result::eSuccess) {
+-        LOG_ERROR("Could not present KHR.");
+-        swapchain_image_idx = ~0;
+-        current_cmd_buffer = nullptr;
+-        return;
++    const auto result = state.device.waitForFences(fences[swapchain_image_idx], VK_TRUE, next_image_timeout);
++    if (result == vk::Result::eSuccess) {
++        state.allocator.invalidateAllocation(readback.allocation, 0, VK_WHOLE_SIZE);
++        static_cast<renderer::State &>(state).frame->show_picture(static_cast<const uint32_t *>(readback.mapped_data), extent.width, extent.height);
++    } else {
++        LOG_ERROR("Could not wait for the finished picture.");
+     }
+ 
+     swapchain_image_idx = ~0;
+@@ -629,22 +386,14 @@ void ScreenRenderer::create_layout_sync() {
+     auto new_cmd_buffers = state.device.allocateCommandBuffers(cmd_buffer_info);
+     command_buffers.insert(command_buffers.end(), new_cmd_buffers.begin(), new_cmd_buffers.end());
+ 
+-    // create fences (in signaled state) and semaphores
++    // create fences (in signaled state)
+     vk::FenceCreateInfo fence_info{
+         .flags = vk::FenceCreateFlagBits::eSignaled
+     };
+     fences.resize(swapchain_size);
+ 
+-    // add one more semaphore for synchronisation reasons
+-    image_acquired_semaphores.resize(swapchain_size + 1);
+-    image_ready_semaphores.resize(swapchain_size + 1);
+-    for (uint32_t i = previous_size; i <= swapchain_size; i++) {
+-        if (i != swapchain_size)
+-            fences[i] = state.device.createFence(fence_info);
+-
+-        image_acquired_semaphores[i] = state.device.createSemaphore({});
+-        image_ready_semaphores[i] = state.device.createSemaphore({});
+-    }
++    for (uint32_t i = previous_size; i < swapchain_size; i++)
++        fences[i] = state.device.createFence(fence_info);
+ }
+ 
+ void ScreenRenderer::create_render_pass() {
+@@ -656,7 +405,7 @@ void ScreenRenderer::create_render_pass() {
+         .stencilLoadOp = vk::AttachmentLoadOp::eDontCare,
+         .stencilStoreOp = vk::AttachmentStoreOp::eDontCare,
+         .initialLayout = vk::ImageLayout::eUndefined,
+-        .finalLayout = vk::ImageLayout::ePresentSrcKHR
++        .finalLayout = vk::ImageLayout::eTransferSrcOptimal
+     };
+     vk::AttachmentReference attachment_ref{
+         .attachment = 0,
+@@ -714,7 +463,7 @@ bool ScreenRenderer::ensure_swapchain() {
+     if (!window_has_drawable_size(state))
+         return false;
+ 
+-    if (!need_rebuild && !need_surface_recreate && swapchain && surface_matches_window_size())
++    if (!need_rebuild && !pictures.empty() && surface_matches_window_size())
+         return true;
+ 
+     if (!rebuild_swapchain_if_visible()) {
+@@ -723,7 +472,6 @@ bool ScreenRenderer::ensure_swapchain() {
+     }
+ 
+     need_rebuild = false;
+-    need_surface_recreate = false;
+     return true;
+ }
+ 
+@@ -734,16 +482,8 @@ bool ScreenRenderer::rebuild_swapchain_if_visible() {
+     state.device.waitIdle();
+     destroy_swapchain();
+ 
+-#ifdef __ANDROID__
+-    if (!create())
+-        return false;
+-#else
+-    if (need_surface_recreate && !create())
+-        return false;
+-#endif
+-
+     create_swapchain();
+-    return static_cast<bool>(swapchain);
++    return !pictures.empty();
+ }
+ 
+ bool ScreenRenderer::surface_matches_window_size() {
+diff --git a/vita3k/util/include/util/vector_utils.h b/vita3k/util/include/util/vector_utils.h
+index 7023a67..12b55b6 100644
+--- a/vita3k/util/include/util/vector_utils.h
++++ b/vita3k/util/include/util/vector_utils.h
+@@ -36,13 +36,13 @@ template <typename T, typename A = std::allocator<T>, typename H = std::hash<T>,
+ std::vector<T, A> merge_vectors(const std::vector<T, A> &cur, const std::vector<T, A> &append) {
+     std::vector<T, A> new_vector(cur.get_allocator());
+     new_vector.reserve(cur.size() + append.size());
+-    new_vector.append_range(cur);
+-    new_vector.append_range(append);
++    new_vector.insert(new_vector.end(), cur.begin(), cur.end());
++    new_vector.insert(new_vector.end(), append.begin(), append.end());
+ 
+     std::unordered_set<T, H, P, A> s;
+     for (auto &&i : new_vector)
+         s.insert(std::move(i));
+-    new_vector.assign_range(s);
++    new_vector.assign(s.begin(), s.end());
+     std::ranges::sort(new_vector, std::less<>{});
+     return new_vector;
+ }
