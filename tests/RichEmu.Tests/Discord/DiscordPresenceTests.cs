@@ -17,7 +17,7 @@ public sealed class DiscordPresenceTests : IDisposable
     public void Dispose() => _limit.Dispose();
 
     private NamedPipeServerStream Discord(int number = 0) => new(_pipe + number, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-    private DiscordPresence Play(string title = "Super Mario World") => new("123", title, "SNES", _pipe, Soon);
+    private DiscordPresence Play(string title = "Super Mario World") => new("123", title, "SNES", null, _pipe, Soon);
 
     private async Task<(int Kind, string Body)> Read(Stream from)
     {
@@ -69,6 +69,46 @@ public sealed class DiscordPresenceTests : IDisposable
 
         presence.Dispose();
         Assert.Equal(0, await discord.ReadAsync(new byte[1], _limit.Token)); // hung up, which takes the game off the profile
+    }
+
+    private async Task<string?> Picture(Stream discord)
+    {
+        var activity = JsonDocument.Parse((await Read(discord)).Body).RootElement.GetProperty("args").GetProperty("activity");
+        Assert.Equal("Super Mario World", activity.GetProperty("name").GetString());
+        return activity.TryGetProperty("assets", out var assets) ? assets.GetProperty("large_image").GetString() : null;
+    }
+
+    [Fact]
+    public async Task Shows_the_name_at_once_and_the_picture_when_it_is_found()
+    {
+        var found = new TaskCompletionSource<string?>();
+        using var presence = new DiscordPresence("123", "Super Mario World", "SNES", _ => found.Task, _pipe, Soon);
+        using (var discord = Discord())
+        {
+            Assert.False((await Welcome(discord)).GetProperty("args").GetProperty("activity").TryGetProperty("assets", out _));
+            await Say(discord, 3, "{}"); // still listening while the picture is looked for
+            Assert.Equal((4, "{}"), await Read(discord));
+            found.SetResult("https://pictures.example/mario.png");
+            Assert.Equal("https://pictures.example/mario.png", await Picture(discord));
+        }
+        using var restarted = Discord();
+        Assert.True((await Welcome(restarted)).GetProperty("args").GetProperty("activity").TryGetProperty("assets", out _));
+        await Say(restarted, 1, """{"cmd":"SET_ACTIVITY","evt":"ERROR","data":{"code":4000}}""");
+        Assert.Null(await Picture(restarted)); // a refused picture doesn't cost the name
+    }
+
+    [Fact]
+    public async Task A_picture_that_cannot_be_used_leaves_the_name()
+    {
+        foreach (Func<CancellationToken, Task<string?>> find in new Func<CancellationToken, Task<string?>>[]
+            { _ => throw new IOException("offline"), _ => Task.FromResult<string?>("https://pictures.example/" + new string('a', 300)) })
+        {
+            using var discord = Discord();
+            using var presence = new DiscordPresence("123", "Super Mario World", "SNES", find, _pipe, Soon);
+            await Welcome(discord);
+            await Say(discord, 3, "{}");
+            Assert.Equal((4, "{}"), await Read(discord)); // nothing else was sent first
+        }
     }
 
     [Fact]
