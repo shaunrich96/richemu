@@ -120,7 +120,9 @@ jobs:
       - id: cache
         uses: actions/cache@v4
         with:
-          path: build/native/win-x64
+          path: |
+            build/native/win-x64
+            build/native/symbols
           key: xemu-${{ hashFiles('native/xemu/**', 'native/include/**', 'native/build.py', 'native/patches/xemu*') }}-${{ hashFiles('.gitmodules') }}
       - uses: actions/cache@v4
         if: steps.cache.outputs.cache-hit != 'true'
@@ -138,6 +140,11 @@ jobs:
         with:
           name: engine-xemu
           path: build/native/win-x64
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-xemu
+          path: build/native/symbols
           if-no-files-found: error
   test:
     needs: [engine, xbox]
@@ -159,7 +166,23 @@ jobs:
         with:
           install_runtime_only: true
           install_lavapipe: true
+      - name: Keep a memory dump of crashes
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\dumps" | Out-Null
+          New-ItemProperty $key DumpType -PropertyType DWord -Value 1 | Out-Null
       - run: dotnet test --logger "console;verbosity=normal" --blame-hang-timeout 90s
+      - uses: actions/download-artifact@v4
+        if: failure()
+        with:
+          name: symbols-xemu
+          path: symbols
+      - name: Where it crashed
+        if: failure()
+        shell: bash
+        run: mkdir -p dumps; python tools/crash_report.py dumps symbols
   package:
     needs: [engine, xbox]
     runs-on: windows-latest
