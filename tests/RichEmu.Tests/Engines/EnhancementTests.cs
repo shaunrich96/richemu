@@ -1,4 +1,5 @@
 using RichEmu.Core;
+using RichEmu.Library;
 using RichEmu.Native;
 
 namespace RichEmu.Tests.Engines;
@@ -86,15 +87,20 @@ public sealed class EnhancementTests : IDisposable
     [Fact]
     public void PlayStation_2_runs_the_chosen_patches_and_no_others()
     {
-        string folder = Directory.CreateDirectory(Path.Combine(_folder.Path, "chosen")).FullName;
-        // Our stand-in for the BIOS starts no program from the disc, and without one the checksum is 0.
-        File.WriteAllText(Path.Combine(folder, "RICH-00001_00000000.pnach"), """
-            [Widescreen 16:9]
-            gsaspectratio=16:9
-            patch=1,EE,00155000,word,11223344
-            [Infinite Health]
-            patch=1,EE,00155004,word,55667788
-            """);
+        // The engine only takes the file if its checksum of the disc's program is the same as ours.
+        string game = _folder.File("Ps2.iso", TestRom.Program("Ps2.iso"));
+        var program = Ps2Patches.Program(game)!.Value;
+        string collection = Path.Combine(_folder.Path, "patches.zip"), folder = Path.Combine(_folder.Path, "chosen");
+        using (var zip = System.IO.Compression.ZipFile.Open(collection, System.IO.Compression.ZipArchiveMode.Create))
+        using (var text = new StreamWriter(zip.CreateEntry($"{program.Serial}_{program.Checksum:X8}.pnach").Open()))
+            text.Write("""
+                [Widescreen 16:9]
+                gsaspectratio=16:9
+                patch=1,EE,00155000,word,11223344
+                [Infinite Health]
+                patch=1,EE,00155004,word,55667788
+                """);
+        Ps2Patches.Write(game, collection, folder, ["Widescreen 16:9"]);
         using (var wide = StartPs2(("ps2_patch_folder", folder), ("ps2_patches", "Widescreen 16:9"), ("ps2_cycle_rate", "1")))
         {
             Assert.Equal(0x11223344u, Word(wide, 0x155000));
@@ -105,4 +111,20 @@ public sealed class EnhancementTests : IDisposable
         Assert.Equal(0u, Word(plain, 0x155000));
         Assert.Equal(4.0 / 3, plain.Video.Aspect, 2);
     }
+
+    /// <summary>The program draws a gray and white striped texture, and the pack has a red picture for it.</summary>
+    [Fact]
+    public void PlayStation_2_shows_the_pictures_of_an_HD_pack()
+    {
+        string pack = Directory.CreateDirectory(Path.Combine(_folder.Path, "ps2", "textures", "RICH-00001", "replacements")).FullName;
+        File.WriteAllBytes(Path.Combine(pack, "946426627c1292a1-00001100.png"), Convert.FromBase64String(RedPicture));
+        static uint Square(NativeCore core) => core.Video.Pixels[64 * core.Video.Width + 320];
+        using (var plain = StartPs2(("hd_textures", "0"))) Assert.Contains(Square(plain) & 0xFFFFFF, new uint[] { 0x808080, 0xFFFFFF });
+        using var sharp = StartPs2(("hd_textures", "1"));
+        for (int i = 0; i < 100 && Square(sharp) != 0xFFFF0000; i++) { sharp.Run(1); Thread.Sleep(10); } // pictures are read beside the game
+        Assert.Equal(0xFFFF0000, Square(sharp));
+        Assert.Equal(0xFF00FF00, sharp.Video.Pixels[64 * sharp.Video.Width + 64]);
+    }
+
+    private const string RedPicture = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAYklEQVR42u3QMREAAAgAoe9fWnN4MlCApuazBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAgPsWQ4jh0jwfLk0AAAAASUVORK5CYII=";
 }

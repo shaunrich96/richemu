@@ -36,6 +36,22 @@ static u32* texture(u32* to) {
   return put(to, 0x00, 6, 0);
 }
 
+/* Starts the program on the disc as far as the emulator can tell: PCSX2 watches the place where a real BIOS has its loader,
+   reads the program's name there, and then waits for its first instruction. The program does nothing but return. */
+static void loader(void) {
+  u32* code = (u32*)0xA0082000;
+  code[0] = code[0xA8 / 4] = ((u32*)0xA0100000)[0] = 0x03E00008; /* jr $31 */
+  code[1] = code[0xAC / 4] = ((u32*)0xA0100000)[1] = 0;
+  code[0x9C / 4] = 0x0C000000 | 0x820A8 >> 2;                    /* jal: here it finds the loader's main part */
+  static const char name[] = "cdrom0:\\RICH_000.01;1";
+  for(unsigned i = 0; i < sizeof name; i++) ((volatile char*)0xA0083000)[i] = name[i];
+  u32* arguments = (u32*)0xA0083100;
+  arguments[0] = arguments[1] = 0x80083000;
+  ((void (*)(void))0x80082000)();
+  ((void (*)(int, unsigned))0x800820A8)(2, 0x80083100);
+  ((void (*)(void))0x80100000)();
+}
+
 __attribute__((section(".start"))) void main(void) {
   for(int i = 0; i < 16; i++) MEMORY[i] = 0;
   R32(0xE000) = 1; /* DMA on */
@@ -46,6 +62,7 @@ __attribute__((section(".start"))) void main(void) {
   set(0xA0, 636 | 50 << 12 | 3 << 23, 2559 | 447 << 12);
   set(0xE0, 0, 0);
   set(0x00, 0xFF66, 0);
+  loader();
   for(;;) {
     while(!(R32(0x2001000) & 8));
     set(0x1000, 8, 0);

@@ -172,6 +172,7 @@ void configure() {
   config::CustomTextures = rich::option("hd_textures") == "1";
   config::RendererType = RenderType::Vulkan;
   config::RenderResolution = 480 * std::clamp(atoi(rich::option("dreamcast_scale", "1").c_str()), 1, 6);
+  config::Widescreen = config::WidescreenGameHacks = false;
   if(rich::option("dreamcast_widescreen") == "1") {
     // Flycast knows how to make some games draw a wide picture themselves. For the others it shows what lies beside the usual one.
     config::WidescreenGameHacks = true;
@@ -268,7 +269,7 @@ std::string getFlashSavePath(const std::string& prefix, const std::string& name)
 std::string findNaomiBios(const std::string&) { return ""; }
 std::string getSavestatePath(int, bool) { return ""; }
 std::string getShaderCachePath(const std::string& name) { return folder() + "/" + name; }
-std::string getTextureLoadPath(const std::string& game) { return folder() + "/textures/" + rich::option("game", game) + "/"; }
+std::string getTextureLoadPath(const std::string& game) { return folder() + "/textures/" + rich::option("game", game.c_str()) + "/"; }
 std::string getTextureDumpPath() { return folder() + "/textures/"; }
 std::string getScreenshotsPath() { return folder(); }
 void saveScreenshot(const std::string&, const std::vector<u8>&) {}
