@@ -3,6 +3,11 @@
 #include "stdafx.h"
 #include "engine.hpp"
 
+#if defined(_WIN32)
+#include <winsock2.h> // before the headers below, which bring in windows.h and with it the older winsock.h
+#include <windows.h>
+#endif
+
 #include "Crypto/unpkg.h"
 #include "Crypto/unself.h"
 #include "Emu/Audio/AudioBackend.h"
@@ -44,8 +49,6 @@
 #include <functional>
 
 #if defined(_WIN32)
-#include <winsock2.h>
-#include <windows.h>
 #include <process.h>
 #else
 #include <pthread.h>
