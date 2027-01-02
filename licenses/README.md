@@ -27,6 +27,7 @@ Every game runs in a process of its own with one engine, so they are never combi
 | Game names and details from libretro-database | CC BY-SA 4.0, `game-data.md` |
 | Avalonia, SkiaSharp, SDL3-CS, .NET, Microsoft.Data.Sqlite | MIT |
 | LiteNetLib (playing together) | MIT, `LiteNetLib.txt` |
+| SharpCompress (opening .7z files) | MIT, `SharpCompress.txt` |
 | SDL 3 | zlib |
 | Roboto Condensed | Apache 2.0 |
 | RichEMU logo lettering | "Delta Corps Priest 1" FIGfont by CoSMiC cHiLD |
