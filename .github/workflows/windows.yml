@@ -95,8 +95,8 @@ jobs:
             "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows-static-md
             python native/build.py vita3k -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DOPENSSL_ROOT_DIR=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md" -DOPENSSL_USE_STATIC_LIBS=ON
           elif [ "${{ matrix.name }}" = pcsx2 ]; then
-            "$VCPKG_INSTALLATION_ROOT/vcpkg" install --triplet x64-windows-static-md libpng libjpeg-turbo zlib zstd lz4 libwebp freetype directx-headers
-            python native/build.py pcsx2 -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DVCPKG_TARGET_TRIPLET=x64-windows-static-md \
+            "$VCPKG_INSTALLATION_ROOT/vcpkg" install --triplet x64-windows-static-md-release libpng libjpeg-turbo zlib zstd lz4 libwebp freetype directx-headers
+            python native/build.py pcsx2 -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DVCPKG_TARGET_TRIPLET=x64-windows-static-md-release \
               "-DCMAKE_TOOLCHAIN_FILE=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake"
           else
             python native/build.py ${{ matrix.name }} -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl

@@ -1,6 +1,6 @@
 # Included at the end of RPCS3's own build, in place of its windows (and so without Qt), its updater and its tests.
 add_library(richemu_rpcs3 SHARED ${RICHEMU_NATIVE_DIR}/rpcs3/richemu_rpcs3.cpp ${RICHEMU_NATIVE_DIR}/rpcs3/pad.cpp ${RICHEMU_NATIVE_DIR}/rpcs3/texts.cpp
-	Input/product_info.cpp Input/ps_move_calibration.cpp Input/ps_move_config.cpp Input/raw_mouse_config.cpp)
+	Input/product_info.cpp Input/ps_move_calibration.cpp Input/ps_move_config.cpp Input/ps_move_tracker.cpp Input/raw_mouse_config.cpp rpcs3_version.cpp Input/blob_detector.cpp)
 target_include_directories(richemu_rpcs3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR} ${RICHEMU_NATIVE_DIR}/include ${RICHEMU_NATIVE_DIR}/rpcs3 ${RICHEMU_NATIVE_DIR}/rpcs3/qt)
 target_link_libraries(richemu_rpcs3 PRIVATE rpcs3_emu 3rdparty::fusion)
 set_target_properties(richemu_rpcs3 PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden)

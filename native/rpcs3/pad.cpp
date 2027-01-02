@@ -10,12 +10,19 @@
 #include "Emu/system_config.h"
 #include "Input/pad_thread.h"
 #include "Input/product_info.h"
+#include "Input/wiimote_handler.h"
+#include "Emu/Io/pad_config.h"
 #include "Utilities/Thread.h"
 
 extern void pad_state_notify_state_change(usz index, u32 state);
 extern bool is_input_allowed();
 
 std::string g_input_config_override;
+cfg_input_configurations g_cfg_input_configs;
+
+// Wii controllers as light guns are not for RichEMU.
+wiimote_handler* wiimote_handler::get_instance() { return nullptr; }
+std::vector<wiimote_state> wiimote_handler::get_states() { return {}; }
 
 namespace pad {
 atomic_t<pad_thread*> g_pad_thread = nullptr;

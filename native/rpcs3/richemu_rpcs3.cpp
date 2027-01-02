@@ -258,7 +258,12 @@ bool onConsole(std::function<void()> function) {
 
 void setCallbacks() {
   auto& call = g_emu_callbacks;
-  call.call_from_main_thread = [](std::function<void()> function, atomic_t<u32>* done) { queue(std::move(function), done); };
+  call.call_from_main_thread = [](std::function<void()> function, atomic_t<u32>* done) {
+    // The console's own thread would wait for itself.
+    if(!done || !isConsoleThread) return queue(std::move(function), done);
+    function();
+    *done = true;
+  };
   call.on_run = [](bool) {};
   call.on_pause = call.on_resume = call.on_stop = call.on_ready = [] {};
   call.on_missing_fw = [] { problem = "firmware"; };
@@ -542,6 +547,8 @@ void applySettings() {
   video.renderer.set(video_renderer::vulkan);
   video.resolution_scale_percent.set(scale * 100);
   video.vsync.set(vsync_mode::off);
+  // The other way first prepares thousands of shaders, which keeps a game waiting for minutes.
+  video.shadermode.set(shader_mode::async_recompiler);
   g_cfg.audio.music.set(music_handler::null);
   g_cfg.audio.enable_time_stretching.set(false);
   g_cfg.io.keyboard.set(keyboard_handler::null);

@@ -127,6 +127,18 @@ def ps2():
     return b"".join(iso([(b"SYSTEM.CNF;1", b"BOOT2 = cdrom0:\\RICH_000.01;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n"), (b"RICH_000.01;1", b"\x7fELF")], b"PLAYSTATION", b"RICHEMU"))
 
 
+def ps3():
+    """An unencrypted program, which RPCS3 can run with its own replacements for the console's firmware."""
+    flags = "-O2", "-mcpu=750", "-msoft-float", "-fno-pic", "-mno-sdata", "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-fno-tree-loop-distribute-patterns", "-e", "_start"
+    code = compile("powerpc-linux-gnu", "ps3", ["ps3.s", "ps3.c"], 0x10000, *flags)
+    at = lambda name: symbol("powerpc-linux-gnu", "ps3", name)
+    parts = [(1, 0x400007, 0x10000, len(code)), (0x60000001, 0, at("process"), 0x20), (0x60000002, 0, at("libraries"), 0x40)]
+    head = b"\x7fELF\x02\x02\x01\x66".ljust(16, b"\0") + struct.pack(">2HI3QI6H", 2, 21, 1, 0x10000, 64, 0, 0, 64, 56, len(parts), 64, 0, 0)
+    for kind, flags, address, size in parts:
+        head += struct.pack(">2I6Q", kind, flags, address, address, address, size, size, 0x10000)
+    return head.ljust(0x10000, b"\0") + code
+
+
 def xbox_bios():
     """Takes the place of the console's BIOS. Nothing in the disc image runs; the program only reads from it."""
     code = compile("x86_64-linux-gnu", "xbox", ["xbox.c"], 0x100000, "-m32", "-march=pentium3", "-mno-sse", "-mno-mmx", "-fno-pic", "-no-pie", "-fno-stack-protector", "-fcf-protection=none", "-fno-asynchronous-unwind-tables", "-Wl,--defsym=_start=main")
@@ -245,7 +257,7 @@ def vita():
     return package.getvalue()
 
 
-PROGRAMS = {"Ps2Bios.bin": ps2_bios, "Ps2.iso": ps2, "Vita.vpk": vita, "XboxBios.bin": xbox_bios, "Xbox.iso": lambda: xbox(b"CPU "), "XboxGpu.iso": lambda: xbox(b"GPU "), "GameCube.iso": gamecube, "Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
+PROGRAMS = {"Ps3.elf": ps3, "Ps2Bios.bin": ps2_bios, "Ps2.iso": ps2, "Vita.vpk": vita, "XboxBios.bin": xbox_bios, "Xbox.iso": lambda: xbox(b"CPU "), "XboxGpu.iso": lambda: xbox(b"GPU "), "GameCube.iso": gamecube, "Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
 for name, build in PROGRAMS.items():
     if sys.argv[1:] and name not in sys.argv[1:]:
         continue

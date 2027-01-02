@@ -27,10 +27,10 @@ index 008af3e..8a8ac7f 100644
  
  		# For Linux even if BUILD_LLVM is disabled (precompiled llvm used)
 diff --git a/Utilities/File.cpp b/Utilities/File.cpp
-index 4e640e2..d80b95a 100644
+index 4e640e2..e90c9c2 100644
 --- a/Utilities/File.cpp
 +++ b/Utilities/File.cpp
-@@ -2634,6 +2634,8 @@ const std::string& fs::get_resources_dir()
+@@ -2634,11 +2634,18 @@ const std::string& fs::get_resources_dir()
  }
  #endif
  
@@ -39,30 +39,28 @@ index 4e640e2..d80b95a 100644
  const std::string& fs::get_config_dir([[maybe_unused]] bool get_config_subdirectory)
  {
  #ifdef ANDROID
-@@ -2644,6 +2646,11 @@ const std::string& fs::get_config_dir([[maybe_unused]] bool get_config_subdirect
- 	{
- 		std::string dir;
- 
-+		if (!g_host_data_dir.empty())
-+		{
-+			return g_host_data_dir;
-+		}
-+
- 		// Check if a portable directory exists.
- 		std::string portable_dir = get_executable_dir() + "/portable/";
- 		if (is_dir(portable_dir))
-@@ -2741,6 +2748,11 @@ const std::string& fs::get_cache_dir()
- 	{
- 		std::string dir;
- 
-+		if (!g_host_data_dir.empty())
-+		{
-+			return g_host_data_dir;
-+		}
-+
- #ifdef _WIN32
- 		dir = get_config_dir();
+ 	return g_android_config_dir;
  #else
++	if (!g_host_data_dir.empty())
++	{
++		return g_host_data_dir;
++	}
++
+ 	// Use magic static
+ 	static const std::string s_dir = []
+ 	{
+@@ -2737,6 +2744,11 @@ const std::string& fs::get_cache_dir()
+ #ifdef ANDROID
+ 	return g_android_cache_dir;
+ #else
++	if (!g_host_data_dir.empty())
++	{
++		return g_host_data_dir;
++	}
++
+ 	static const std::string s_dir = []
+ 	{
+ 		std::string dir;
 diff --git a/Utilities/JIT.h b/Utilities/JIT.h
 index cb80f97..349f9bb 100644
 --- a/Utilities/JIT.h
@@ -146,10 +144,10 @@ index 8f79b7c..a5f298d 100644
  	ensure(::ResumeThread(reinterpret_cast<HANDLE>(+m_thread)) != static_cast<DWORD>(-1));
  #elif defined(__APPLE__)
 diff --git a/buildfiles/cmake/FindZLIB.cmake b/buildfiles/cmake/FindZLIB.cmake
-index ef511d3..f3b6936 100644
+index ef511d3..b307d00 100644
 --- a/buildfiles/cmake/FindZLIB.cmake
 +++ b/buildfiles/cmake/FindZLIB.cmake
-@@ -1,24 +1,28 @@
+@@ -1,24 +1,31 @@
 -if(USE_SYSTEM_ZLIB)
 -    list(REMOVE_ITEM CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
 -    find_package(ZLIB)
@@ -180,11 +178,14 @@ index ef511d3..f3b6936 100644
 +    list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
 +else()
 +    if(NOT TARGET ZLIB::ZLIB)
-+        add_library(ZLIB::ZLIB STATIC IMPORTED GLOBAL)
-+        if(MSVC AND NOT CMAKE_CONFIGURATION_TYPES)
-+            # With Ninja there is only one configuration
-+            set_target_properties(ZLIB::ZLIB PROPERTIES
-+                IMPORTED_LOCATION "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/zs.lib")
++        if(NOT CMAKE_CONFIGURATION_TYPES)
++            # Ninja has one folder for its one configuration, and wants to know who makes the file
++            add_library(ZLIB::ZLIB INTERFACE IMPORTED GLOBAL)
++            target_link_libraries(ZLIB::ZLIB INTERFACE zlibstatic)
++        else()
++            add_library(ZLIB::ZLIB STATIC IMPORTED GLOBAL)
++        endif()
++        if(NOT CMAKE_CONFIGURATION_TYPES)
 +        elseif(MSVC)
 +            # On MSVC, zlib builds as zs.lib (Release) / zsd.lib (Debug) in per-config subdirectories
 +            set_target_properties(ZLIB::ZLIB PROPERTIES
@@ -324,6 +325,26 @@ index d4862eb..69c3ef7 100644
  				{
  					ctx.on_au_queue_full();
  					return false;
+diff --git a/rpcs3/Emu/Cell/Modules/sys_mmapper_.cpp b/rpcs3/Emu/Cell/Modules/sys_mmapper_.cpp
+index 4ffcd6a..b8d278f 100644
+--- a/rpcs3/Emu/Cell/Modules/sys_mmapper_.cpp
++++ b/rpcs3/Emu/Cell/Modules/sys_mmapper_.cpp
+@@ -22,7 +22,14 @@ error_code sys_mmapper_get_shared_memory_area(ppu_thread& ppu, u64 flags, vm::pt
+ {
+ 	if (const u32 entry = ppu_get_exported_func_addr(0xb5d5f64e, "sysPrxForUser"))
+ 	{
+-		return vm::ptr<error_code(u64, vm::ptr<u32>)>{vm::cast(entry)}(ppu, flags, address);
++		// Without the firmware the entry does nothing, and the code below has to do it
++		*address = 0;
++		const error_code result = vm::ptr<error_code(u64, vm::ptr<u32>)>{vm::cast(entry)}(ppu, flags, address);
++
++		if (result || *address)
++		{
++			return result;
++		}
+ 	}
+ 
+ 	ppu.state += cpu_flag::wait;
 diff --git a/rpcs3/Emu/Cell/PPUThread.cpp b/rpcs3/Emu/Cell/PPUThread.cpp
 index f9f236e..7ed690d 100644
 --- a/rpcs3/Emu/Cell/PPUThread.cpp
@@ -1665,3 +1686,32 @@ index aaf8426..ba73431 100644
 +		bool supports_automatic_wm_reports = true;
 +	};
 +}
+diff --git a/rpcs3/Emu/games_config.cpp b/rpcs3/Emu/games_config.cpp
+index ea4b317..f53cd06 100644
+--- a/rpcs3/Emu/games_config.cpp
++++ b/rpcs3/Emu/games_config.cpp
+@@ -10,7 +10,7 @@ LOG_CHANNEL(cfg_log, "CFG");
+ 
+ games_config::games_config()
+ {
+-	load();
++	// RichEMU keeps the list of games itself, and its folder is not known yet here
+ }
+ 
+ games_config::~games_config()
+diff --git a/rpcs3/util/fixed_typemap.hpp b/rpcs3/util/fixed_typemap.hpp
+index bcb5f36..430887d 100644
+--- a/rpcs3/util/fixed_typemap.hpp
++++ b/rpcs3/util/fixed_typemap.hpp
+@@ -215,10 +215,7 @@ namespace stx
+ 
+ 		manual_typemap& operator=(const manual_typemap&) = delete;
+ 
+-		~manual_typemap()
+-		{
+-			ensure(!m_info);
+-		}
++		~manual_typemap() = default; // RichEMU: a library is unloaded with the process, without cleaning up
+ 
+ 		void reset()
+ 		{
