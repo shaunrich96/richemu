@@ -59,7 +59,7 @@ public static class Program
         if (!File.Exists(path) || RomIdentifier.Identify(path) is not { } rom) return null;
         var facts = GameDatabase.Find(rom.System, rom.Keys);
         string title = facts is null ? rom.EmbeddedTitle ?? GameDatabase.DisplayTitle(Path.GetFileNameWithoutExtension(path)) : GameDatabase.DisplayTitle(facts.Name);
-        return new Game { Id = rom.Id, System = rom.System, Path = Path.GetFullPath(path), Title = title };
+        return new Game { Id = rom.Id, System = rom.System, Path = Path.GetFullPath(path), Title = title, DatabaseName = facts?.Name ?? "" };
     }
 
     private static int Play(Game? game, StartOptions options, string? notFound)

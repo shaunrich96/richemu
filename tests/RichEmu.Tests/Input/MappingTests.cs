@@ -295,16 +295,44 @@ public sealed class MappingTests : IDisposable
     }
 
     [Fact]
-    public void Pause_needs_both_buttons_for_half_a_second_and_fires_once()
+    public void Back_and_Start_together_pause_at_once_and_only_once()
     {
         var mapper = Mapper(SystemId.Nes);
         _raw.Set(Back, true);
         Assert.False(Press(mapper, 1).PauseRequested);
-        _raw.Set(Start, true);
+        _raw.Set(Back, false); _raw.Set(Start, true);
+        Assert.False(Press(mapper, 1).PauseRequested);
+        _raw.Set(Back, true);
+        Assert.True(Press(mapper).PauseRequested);
+        Assert.False(Press(mapper, 1).PauseRequested);
+    }
+
+    [Fact]
+    public void Another_pair_of_buttons_must_be_held_for_half_a_second()
+    {
+        _store.Change(new(Pad, 0, MappingScope.Default), s => s with { PauseChord = [PadInput.Of(LeftStick), PadInput.Of(RightStick)] });
+        var mapper = Mapper(SystemId.Nes);
+        _raw.Set(LeftStick, true); _raw.Set(RightStick, true);
         Assert.False(Press(mapper, 0.1).PauseRequested);
         Assert.False(Press(mapper, 0.39).PauseRequested);
         Assert.True(Press(mapper, 0.15).PauseRequested);
-        Assert.False(Press(mapper, 1).PauseRequested);
+    }
+
+    [Fact]
+    public void Buttons_that_closed_the_menu_neither_reopen_it_nor_reach_the_game_until_released()
+    {
+        var mapper = Mapper(SystemId.Nes);
+        mapper.Resume();
+        _raw.Set(Back, true); _raw.Set(Start, true);
+        Assert.False(Press(mapper).PauseRequested);
+        _raw.Set(Back, false);
+        Assert.False(Press(mapper).Button(0, EmuButton.Start));
+        _raw.Set(Start, false);
+        Press(mapper);
+        _raw.Set(Start, true);
+        Assert.True(Press(mapper).Button(0, EmuButton.Start));
+        _raw.Set(Back, true);
+        Assert.True(Press(mapper).PauseRequested);
     }
 
     [Fact]

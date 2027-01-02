@@ -98,6 +98,10 @@ public sealed partial class LibraryWindow
             Choice("PlayStation 3 detail", [("Original", 1), ("2x, needs a strong graphics card", 2), ("3x, needs a very strong graphics card", 3)], settings.Ps3Scale, v => Keep(s => s with { Ps3Scale = v })),
             Choice("SNES picture", [("Standard", false), ("Extra accurate, needs a fast computer", true)], settings.SnesAccurate, v => Keep(s => s with { SnesAccurate = v })),
             Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
+            .. OperatingSystem.IsWindows() ? [Head("Video recording"),
+                Note("While playing, press F9 or choose Record video in the pause menu. Videos have the game's picture and sound, without menus or the time spent paused."),
+                Choice("Video size", [("1080p", 1080), ("720p, for slower computers", 720)], settings.RecordingHeight, v => Keep(s => s with { RecordingHeight = v })),
+                Flat("plain", "Open the recordings folder", () => OpenFolder(_paths.Recordings, "The recordings folder could not be opened"))] : Array.Empty<Control>(),
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             Head("Console BIOS files"),
@@ -114,14 +118,16 @@ public sealed partial class LibraryWindow
         ]);
     }
 
-    private void OpenBiosFolder()
+    private void OpenBiosFolder() => OpenFolder(_paths.Bios, "The BIOS folder could not be opened");
+
+    private void OpenFolder(string folder, string problem)
     {
         try
         {
-            Directory.CreateDirectory(_paths.Bios);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_paths.Bios) { UseShellExecute = true })?.Dispose();
+            Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true })?.Dispose();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { SayBriefly("The BIOS folder could not be opened"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { SayBriefly(problem); }
     }
 
     private static string Credits => $"""

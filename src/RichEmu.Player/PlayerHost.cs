@@ -133,7 +133,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         OpenWindow();
         if (_coop is { IsHost: false }) _achievementsProblem = "Trophies are only earned in games you host yourself.";
         else StartAchievements();
-        if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System));
+        if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System), FindBoxArt);
         if (_request.Notice is { } notice) Show(notice.Title, notice.Text, null);
         while (!_quit)
         {
@@ -146,6 +146,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
                 if (e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
                 _pads.Handle(e);
                 HandleTouch(e);
+                HandleRecordKey(e);
             }
             _context.Run();
             _pads.Read();
@@ -155,6 +156,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
                 throw new EmulationException($"Check failed: expected the {expected} on screen. {Timing}");
 
             UpdateCoop(now);
+            UpdateRecording();
             if (_menu.IsOpen || _controls.Waiting) UpdateMenu(now); else Play(now);
             if (_toasts.RemoveAll(t => now >= t.Until) > 0) _toastVersion++;
             long drawing = Stopwatch.GetTimestamp();
@@ -287,7 +289,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
             _spent.Game += Stopwatch.GetElapsedTime(start);
             start = Stopwatch.GetTimestamp();
             _achievements?.DoFrame();
-            PlaySound();
+            PlaySound(length);
             _spent.Sound += Stopwatch.GetElapsedTime(start);
             _nextFrame += length * (_coop?.Pace ?? 1);
             _playedSeconds += length;
@@ -307,9 +309,10 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private bool _rumbling;
     private readonly short[] _sound = new short[32768];
 
-    private void PlaySound()
+    private void PlaySound(double length)
     {
         int frames = _core.ReadAudio(_sound);
+        RecordSound(_sound.AsSpan(0, frames * 2), length);
         if (_audio == null || frames == 0) return;
         double queuedMs = SDL_GetAudioStreamQueued(_audio) / 4.0 / _core.SampleRate * 1000;
         if (queuedMs > 200) return; // far too much waiting already; drop this bit instead of adding delay
@@ -341,21 +344,29 @@ public sealed unsafe partial class PlayerHost : IDisposable
             fixed (uint* pixels = video.Pixels) SDL_UpdateTexture(_picture, null, (nint)pixels, video.Width * 4);
             _shownFrame = video.Number;
         }
+        RecordPicture();
         SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
         SDL_RenderClear(_renderer);
         if (_picture != null)
         {
             var area = VideoLayout.Place(video.Width, video.Height, video.Aspect, width, height, _settings.Scale);
             _touch.Picture = area;
-            var target = new SDL_FRect { x = area.X, y = area.Y, w = area.Width, h = area.Height };
-            SDL_RenderTexture(_renderer, _picture, null, &target);
+            DrawPicture(area);
         }
+        DrawRecordLight(height);
         DrawOverlay(width, height);
         long start = Stopwatch.GetTimestamp();
         SDL_RenderPresent(_renderer);
         _spent.Show += Stopwatch.GetElapsedTime(start);
     }
     private int _toastVersion;
+
+    /// <summary>Draws the game's picture on whatever is being drawn to: the window, or a video.</summary>
+    private void DrawPicture(Area area)
+    {
+        var target = new SDL_FRect { x = area.X, y = area.Y, w = area.Width, h = area.Height };
+        SDL_RenderTexture(_renderer, _picture, null, &target);
+    }
 
     private void DrawOverlay(int width, int height)
     {
@@ -394,6 +405,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     public void Dispose()
     {
+        EndRecording();
         _coop?.Dispose();
         _discord?.Dispose();
         _achievements?.Dispose();

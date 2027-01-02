@@ -49,6 +49,11 @@ similar service keeps the same on all your PCs, and each PC picks up where the l
 - The last 10 backups of each save stay in the folder (3 of very large ones), and **Bring back an earlier save** returns to any of them.
 - A backup is a plain `.zip` whose `files` folder holds the save. Backups are never changed after they are written. See `src/RichEmu.Core/Storage/SaveSync.cs`.
 
+## Recording
+On Windows, press F9 during a game, or choose **Record video** in the pause menu, and again to stop. Videos are MP4 files in `Videos\RichEMU` with the game's
+picture and sound. Menus, pop-ups and the time spent paused aren't in them. A small red light in the corner of the screen shows that the game is being recorded.
+Windows' own encoder makes them, on the graphics card where it can. Settings has a smaller size for slower computers.
+
 ## Updates
 Every change on `main` that passes its checks is published as a release with a Windows installer. Installed copies look
 for the newest release on GitHub when the library opens and every six hours after that, download it in the background, and install it the next time the
