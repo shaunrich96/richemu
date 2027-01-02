@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Diagnostics;
 using RichEmu.Achievements;
 using RichEmu.Coop;
@@ -167,6 +168,9 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _clock.Restart(); // loading can take a few seconds the first time graphics are prepared
         SynchronizationContext.SetSynchronizationContext(_context);
         OpenWindow();
+        _watching = this;
+        _thread = Environment.CurrentManagedThreadId;
+        SDL_AddEventWatch(&Watch, 0);
         if (_coop is { IsHost: false }) _achievementsProblem = "Trophies are only earned in games you host yourself.";
         else StartAchievements();
         if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System), FindBoxArt);
@@ -178,10 +182,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
             while (SDL_PollEvent(&e))
             {
                 if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) RequestQuit();
-                // Alt+Tab and the like: don't let a game run on while the player is elsewhere. Android also takes the focus away for a moment as a game opens; leaving it is handled below.
+                // Alt+Tab and the like: don't let a game run on while the player is elsewhere. Android also takes the focus away for a moment as a game opens; leaving it is seen in Watch.
                 if (!OperatingSystem.IsAndroid() && e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
-                // Android may end the app at any time after this, so everything is saved now.
-                if (e.Type == SDL_EventType.SDL_EVENT_WILL_ENTER_BACKGROUND) { if (_menu.IsOpen) _autoSaver.Flush(); else Pause(); }
                 if (e.Type is SDL_EventType.SDL_EVENT_RENDER_TARGETS_RESET or SDL_EventType.SDL_EVENT_RENDER_DEVICE_RESET) _filter?.Dispose();
                 if (e.Type == SDL_EventType.SDL_EVENT_RENDER_DEVICE_RESET) ForgetPictures();
                 if (e.Type == SDL_EventType.SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_Scancode.SDL_SCANCODE_AC_BACK && !_controls.Waiting) GoBack();
@@ -515,8 +517,26 @@ public sealed unsafe partial class PlayerHost : IDisposable
         SDL_DestroySurface(surface);
     }
 
+    private static PlayerHost? _watching;
+    private int _thread;
+
+    /// <summary>SDL tells of some things only here, while it collects events, and never in the loop.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static SDLBool Watch(nint _, SDL_Event* e)
+    {
+        // Android may end the app at any time after this, so everything is saved now.
+        if (e->Type == SDL_EventType.SDL_EVENT_WILL_ENTER_BACKGROUND && _watching is { } host && host._thread == Environment.CurrentManagedThreadId)
+        {
+            try { if (host._menu.IsOpen) host._autoSaver.Flush(); else host.Pause(); }
+            catch (Exception problem) { Console.Error.WriteLine(problem); } // nothing may be thrown through SDL
+        }
+        return true;
+    }
+
     public void Dispose()
     {
+        SDL_RemoveEventWatch(&Watch, 0);
+        _watching = null;
         EndRecording();
         _coop?.Dispose();
         _discord?.Dispose();
