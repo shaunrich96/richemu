@@ -130,7 +130,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         OpenWindow();
         if (_coop is { IsHost: false }) _achievementsProblem = "Trophies are only earned in games you host yourself.";
         else StartAchievements();
-        if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System));
+        if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System), FindBoxArt);
         while (!_quit)
         {
             var now = _clock.Elapsed;

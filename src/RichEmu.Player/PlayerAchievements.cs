@@ -79,4 +79,11 @@ public sealed partial class PlayerHost
         return path;
     }
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _fetching = new();
+
+    /// <summary>Discord fetches the picture itself, so it gets the address of the public one, never a file from this computer.</summary>
+    private async Task<string?> FindBoxArt(CancellationToken stop)
+    {
+        using var metadata = new MetadataService(_request.Paths.Art, _request.Version);
+        return await metadata.FindBoxAddressAsync(_game, stop);
+    }
 }

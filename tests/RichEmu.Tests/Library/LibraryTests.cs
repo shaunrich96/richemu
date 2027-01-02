@@ -335,6 +335,22 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task The_address_of_the_box_art_is_found_once_and_remembered()
+    {
+        var web = new FakeWeb(url => url.EndsWith("Named_Boxarts/Game (USA).png") ? new HttpResponseMessage { Content = new StringContent("Game (Europe).png") } : url.EndsWith("Named_Boxarts/Game (Europe).png") ? Png() : NotFound());
+        using var service = new MetadataService(Art, "1", web);
+        var game = Known("Game (USA)");
+        string? address = await service.FindBoxAddressAsync(game, default);
+        Assert.EndsWith("/Named_Boxarts/Game%20%28Europe%29.png", address);
+        int asked = web.Urls.Count;
+        Assert.Equal(address, await service.FindBoxAddressAsync(game, default));
+        Assert.Equal(asked, web.Urls.Count);
+        service.Forget(game.Id); // matched to another game
+        Assert.NotNull(await service.FindBoxAddressAsync(game, default));
+        Assert.True(web.Urls.Count > asked);
+    }
+
+    [Fact]
     public async Task Follows_artwork_that_points_to_another_file_and_uses_the_second_site_when_needed()
     {
         static HttpResponseMessage Text(string t) => new(HttpStatusCode.OK) { Content = new StringContent(t) };
