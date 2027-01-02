@@ -104,7 +104,7 @@ public sealed partial class LibraryView : UserControl
             catch (DllNotFoundException) { } // keyboard and mouse still work
             if (StartWithMissing is { } missing) { _db.SetMissing(missing, true); Reload(); _selected = _all.FirstOrDefault(g => g.Id == missing); ShowDetails(); SayBriefly($"{_selected?.Title} has moved. Choose Find the file."); }
             FocusSelected();
-            if (StartWithGame is { } wanted) { StartWithGame = null; if (_db.Find(wanted) is { } game) Play(game); else SayBriefly("This game is no longer in your library"); }
+            PlayWanted();
             RunTestScript();
             _ = KeepUpdatedAsync();
             _ = KeepSavesAsync();
@@ -422,6 +422,15 @@ public sealed partial class LibraryView : UserControl
     }
 
     // ---- doing things
+
+    /// <summary>Plays the game that was chosen on the home screen, once the one before it has closed.</summary>
+    public async void PlayWanted()
+    {
+        for (int i = 0; _playing && i < 100; i++) await Task.Delay(100);
+        if (StartWithGame is not { } wanted) return;
+        StartWithGame = null;
+        if (_db.Find(wanted) is { } game) Play(game); else SayBriefly("This game is no longer in your library");
+    }
 
     private async void Play(Game game)
     {

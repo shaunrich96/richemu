@@ -48,7 +48,7 @@ public static class Device
                 canvas.DrawBitmap(art, null, new RectF((size - w) / 2, (size - h) / 2, (size + w) / 2, (size + h) / 2), new Paint(PaintFlags.FilterBitmap));
             }
         }
-        var open = new Intent(Context, typeof(MainActivity)).SetAction(Intent.ActionView)!.PutExtra(MainActivity.PlayExtra, game.Id);
+        var open = new Intent(Context, typeof(StartActivity)).SetAction(Intent.ActionView)!.PutExtra(MainActivity.PlayExtra, game.Id);
         var shortcut = new ShortcutInfo.Builder(Context, "game-" + game.Id).SetShortLabel(game.Title)!.SetIcon(Android.Graphics.Drawables.Icon.CreateWithAdaptiveBitmap(icon))!.SetIntent(open)!.Build()!;
         shortcuts.RequestPinShortcut(shortcut, null);
         return null; // Android asks where it should go

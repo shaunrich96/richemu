@@ -10,7 +10,7 @@ using Avalonia.Input;
 namespace RichEmu.App;
 
 /// <summary>The library's screen.</summary>
-[Activity(Name = "io.github.shaunrich96.richemu.MainActivity", MainLauncher = true, Exported = true, Theme = "@style/RichEmu", LaunchMode = LaunchMode.SingleTop, WindowSoftInputMode = SoftInput.AdjustResize, ConfigurationChanges = Everything)]
+[Activity(Name = "io.github.shaunrich96.richemu.MainActivity", Exported = false, Theme = "@style/RichEmu", LaunchMode = LaunchMode.SingleTop, WindowSoftInputMode = SoftInput.AdjustResize, ConfigurationChanges = Everything)]
 public class MainActivity : AvaloniaMainActivity
 {
     /// <summary>What may change without Android starting the screen anew.</summary>
@@ -33,6 +33,15 @@ public class MainActivity : AvaloniaMainActivity
         base.OnCreate(savedInstanceState);
         BackRequested += (_, e) => e.Handled = Library?.GoBack() == true;
         _ = Phone.UnpackAsync(); // has a head start; a problem is shown when a game needs it
+    }
+
+    /// <summary>A game on the home screen was chosen while the library was already there.</summary>
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        if (intent?.GetStringExtra(PlayExtra) is not { } game) return;
+        LibraryView.StartWithGame = game;
+        Library?.PlayWanted();
     }
 
     protected override void OnResume()

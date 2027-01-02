@@ -17,7 +17,7 @@ PY
 screen() { adb exec-out screencap -p > shots/$1.png; show $1; }
 # Instructions for the app's own test scripts; see LibraryPanels.cs and TestScript.cs.
 prepare() { adb shell am force-stop $app; printf '%s\n' "$@" > checks.env; adb push checks.env $files/checks.env > /dev/null 2>&1; adb shell "chown \$(stat -c %u:%g $files) $files/checks.env; chmod 600 $files/checks.env; restorecon $files/checks.env" > /dev/null 2>&1; }
-open() { adb shell am start -W -n $app/.MainActivity "$@" | grep -E "TotalTime|Error"; }
+open() { adb shell am start -W -n $app/.StartActivity "$@" | grep -E "TotalTime|Error"; }
 problems() { adb logcat -d -v brief | grep -E "AndroidRuntime|DOTNET|mono-rt|monodroid|F/DEBUG|F/libc|E/RichEMU|F/mono|SDL/|E/SDL" | tail -${1:-60}; adb logcat -c; }
 
 adb root > /dev/null; adb wait-for-device; sleep 2
@@ -46,6 +46,8 @@ for name in Nes Snes Genesis GameBoy Gba Ds Ps1 Psp Dreamcast GameCube Saturn; d
   prepare "RICHEMU_APP_SCRIPT=2500:play $name" "RICHEMU_TEST_REPORT=$files/report.txt" "RICHEMU_TEST_SCRIPT=5000:expect game; 5200:shot $files/shot.png; 9000:expect game; 9100:quit"
   adb logcat -c; open > /dev/null
   for i in $(seq 40); do sleep 1; adb shell test -s $files/report.txt && break; [ $i = 9 ] && [ $name = Gba ] && screen play-screen; done
+  # Where it is stuck, if it is.
+  adb shell test -s $files/report.txt || { game=$(adb shell pidof $app:game); [ -n "$game" ] && adb shell debuggerd -b $game | grep -E '^"|librichemu|vulkan' | grep -B1 "#" | cut -c1-200 | head -80; }
   report=$(adb shell cat $files/report.txt 2> /dev/null | tr -d '\r' | tail -1)
   echo "$name: $report"
   case "$report" in *"s played"*) ;; *) fail "$name did not play: $report"; problems 80 ;; esac
@@ -63,7 +65,12 @@ adb shell input keyevent BACK; sleep 2
 adb shell settings put system user_rotation 1; sleep 4; screen hand-4-turned
 adb shell input keyevent HOME; sleep 3
 adb shell pidof $app:game > /dev/null || fail "the game did not survive going to the home screen"
-adb shell am start -n $app/.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null; sleep 4; screen hand-5-back
+adb shell am start -n $app/.StartActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null; sleep 4; screen hand-5-back
+adb shell dumpsys activity activities | grep -E "topResumedActivity|Hist +#" | tr -s ' ' | cut -c1-140
+adb shell dumpsys activity activities | grep topResumedActivity | grep -q GameActivity || fail "coming back did not show the game"
+adb shell input keyevent BACK; sleep 2; screen hand-6-menu-turned
 adb shell settings put system user_rotation 0; sleep 3
+adb shell kill $(adb shell pidof $app:game); sleep 4; screen hand-7-library
+adb shell dumpsys activity activities | grep topResumedActivity | grep -q MainActivity || fail "the library did not return after a game"
 problems 40
 exit $failed
