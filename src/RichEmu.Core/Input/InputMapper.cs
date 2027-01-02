@@ -15,7 +15,7 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
         public (short X, short Y) Stick;
         public readonly short[] Axes = new short[Enum.GetValues<EmuAxis>().Length];
         public TimeSpan? PauseSince;
-        public bool PauseFired, GuideWasDown;
+        public bool PauseFired, GuideWasDown, IgnorePauseButtons;
     }
 
     private readonly State[] _states = [.. Enumerable.Range(0, Players).Select(_ => new State())];
@@ -49,10 +49,12 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
             return input.Axis is PadAxis.LeftTrigger or PadAxis.RightTrigger ? amount >= settings.TriggerThreshold : amount >= 0.5f;
         }
 
+        state.IgnorePauseButtons &= settings.PauseChord.Any(IsDown);
+
         foreach (var control in Controls)
         {
             int index = (int)control;
-            bool down = profile[control].Any(IsDown);
+            bool down = profile[control].Any(input => IsDown(input) && !(state.IgnorePauseButtons && settings.PauseChord.Contains(input)));
             state.HeldSince[index] = down ? state.HeldSince[index] ?? now : null;
             if (down && settings.Turbo.Contains(control))
                 down = (now - state.HeldSince[index]!.Value).TotalSeconds % TurboPeriod < TurboPeriod / 2;
@@ -67,8 +69,9 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
         state.Axes[(int)EmuAxis.LeftTrigger] = ToShort(Direction(EmuControl.L));
         state.Axes[(int)EmuAxis.RightTrigger] = ToShort(Direction(EmuControl.R));
 
-        // A single key or button pauses at once; a combination must be held, as its buttons are also used in games.
-        UpdatePause(state, settings.PauseChord.All(IsDown), settings.PauseChord.Count == 1 ? TimeSpan.Zero : PauseHold, pad[PadButton.Guide], now);
+        // A single key or button pauses at once, and so do Back and Start. Any other combination must be held, as games may use it too.
+        bool atOnce = settings.PauseChord.Count == 1 || settings.PauseChord.ToHashSet().SetEquals(new PadSettings().PauseChord);
+        UpdatePause(state, settings.PauseChord.All(IsDown), atOnce ? TimeSpan.Zero : PauseHold, pad[PadButton.Guide], now);
     }
 
     /// <summary>The controller was unplugged: let go of everything and pause.</summary>
@@ -76,6 +79,12 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
     {
         _states[player] = new State();
         PauseRequested = true;
+    }
+
+    /// <summary>The menu was closed: whatever is still held from closing it must not open it again or reach the game.</summary>
+    public void Resume()
+    {
+        foreach (var state in _states) state.PauseFired = state.GuideWasDown = state.IgnorePauseButtons = true;
     }
 
     private void UpdatePause(State state, bool chord, TimeSpan hold, bool guide, TimeSpan now)
