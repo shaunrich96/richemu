@@ -29,39 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch engine sources
         shell: bash
-        run: |
-          folder=${{ matrix.name }}
-          [ "$folder" = achievements ] && folder=rcheevos
-          [ "$folder" = melonds ] && folder=melonDS
-          [ "$folder" = pcsx ] && folder=pcsx_rearmed
-          git submodule update --init --depth 1 third_party/$folder
-          if [ "${{ matrix.name }}" = ppsspp ]; then
-            cd third_party/ppsspp
-            git submodule update --init --depth 1 --jobs 8 libretro/libretro-common ext/armips ext/glslang \
-              ext/SPIRV-Cross ext/rapidjson ext/miniupnp ext/zstd ext/cpu_features ext/rcheevos ext/libchdr \
-              ext/lua ext/freetype ext/nanosvg ext/aemu_postoffice ext/discord-rpc ext/OpenXR-SDK
-            git -C ext/armips submodule update --init --recursive --depth 1
-          elif [ "${{ matrix.name }}" = pcsx ]; then
-            git -C third_party/pcsx_rearmed submodule update --init --depth 1 deps/libchdr deps/lightrec deps/lightning deps/mman
-          elif [ "${{ matrix.name }}" = ymir ]; then
-            git -C third_party/ymir submodule update --init --depth 1 vendor/mio vendor/concurrentqueue/concurrentqueue vendor/xxHash/xxHash \
-              vendor/libchdr/libchdr vendor/fmt vendor/stb/stb
-          elif [ "${{ matrix.name }}" = flycast ]; then
-            git -C third_party/flycast submodule update --init --depth 1 core/deps/libchdr core/deps/Vulkan-Headers core/deps/VulkanMemoryAllocator \
-              core/deps/glslang core/deps/xbyak core/deps/asio core/deps/tinygettext core/deps/libjuice
-            git -C third_party/flycast/core/deps/tinygettext submodule update --init --depth 1 external/tinycmmc
-          elif [ "${{ matrix.name }}" = dolphin ]; then
-            cd third_party/dolphin/Externals
-            git submodule update --init --depth 1 --jobs 8 SFML/SFML Vulkan-Headers VulkanMemoryAllocator bzip2/bzip2 cpp-ipc/cpp-ipc cpp-optparse/cpp-optparse curl/curl enet/enet fmt/fmt \
-              glslang/glslang imgui/imgui implot/implot libspng/libspng lz4/lz4 minizip-ng/minizip-ng pugixml/pugixml spirv_cross/SPIRV-Cross tinygltf/tinygltf \
-              watcher/watcher wil xxhash/xxHash zlib-ng/zlib-ng zstd/zstd libusb/libusb hidapi/hidapi-src
-          elif [ "${{ matrix.name }}" = vita3k ]; then
-            git -C third_party/vita3k submodule update --init --recursive --depth 1 --jobs 8
-          elif [ "${{ matrix.name }}" = rpcs3 ]; then
-            # All but LLVM, which build.py fetches ready-made, and parts that RichEMU leaves out.
-            cd third_party/rpcs3
-            git submodule update --init --depth 1 --jobs 8 $(git config -f .gitmodules --get-regexp '\.path$' | cut -d' ' -f2 | grep -vE 'llvm|discord-rpc|feralinteractive')
-          fi
+        run: tools/fetch_engine.sh ${{ matrix.name }}
       - id: cache
         uses: actions/cache@v4
         with:

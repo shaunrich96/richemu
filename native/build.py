@@ -9,7 +9,11 @@ from pathlib import Path
 
 # RICHEMU_TARGET=Windows on Linux cross-compiles with MinGW (also pass the toolchain options below).
 ROOT = Path(__file__).resolve().parent.parent
-RID = {"Darwin": "osx-arm64", "Windows": "win-x64", "Linux": "linux-x64"}[os.environ.get("RICHEMU_TARGET") or platform.system()]
+# RICHEMU_TARGET=Android builds with Google's NDK (ANDROID_NDK_HOME) for the kind of processor in RICHEMU_ABI.
+TARGET = os.environ.get("RICHEMU_TARGET") or platform.system()
+ANDROID = TARGET == "Android"
+ABI = os.environ.get("RICHEMU_ABI", "arm64-v8a")
+RID = {"arm64-v8a": "android-arm64", "x86_64": "android-x64"}[ABI] if ANDROID else {"Darwin": "osx-arm64", "Windows": "win-x64", "Linux": "linux-x64"}[TARGET]
 
 def jobs():
     """Leave two cores free, and allow about 2.5 GB of memory per compiler."""
@@ -24,6 +28,19 @@ def jobs():
 JOBS = os.environ.get("RICHEMU_JOBS") or jobs()
 # Whole-program optimization is slow to link; release builds set RICHEMU_RELEASE=1.
 IPO = "ON" if os.environ.get("RICHEMU_RELEASE") == "1" else "OFF"
+
+
+def android_options():
+    ndk = Path(os.environ["ANDROID_NDK_HOME"])
+    launcher = [f"-DCMAKE_{language}_COMPILER_LAUNCHER=ccache" for language in ("C", "CXX")] if shutil.which("ccache") else []
+    # Newer devices have memory pages of 16 KB, which libraries must be laid out for.
+    return ["-G", "Ninja", f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}", f"-DANDROID_ABI={ABI}", "-DANDROID_PLATFORM=android-28",
+            "-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON", "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384", *launcher]
+
+
+def build_folder(name):
+    """Where an engine is compiled. Android has several kinds of processor, which must not share one."""
+    return ROOT / f"build/{name}{'-' + RID if ANDROID else ''}"
 
 
 def run(*args, **kw):
@@ -74,14 +91,20 @@ def stage(name):
 
 
 def build_ares(extra):
-    source, out = stage("ares"), ROOT / "build/ares"
+    source, out = stage("ares"), build_folder("ares")
     # macOS has no Vulkan of its own; N64 needs MoltenVK from ares' dependency bundle.
     vulkan = ROOT / ".tools/ares-deps/ares-deps-macos-universal"
     if vulkan.exists():
         extra = [f"-DCMAKE_PREFIX_PATH={vulkan}", *extra]
-    run("cmake", "-S", source, "-B", out, "-DCMAKE_BUILD_TYPE=Release", "-DARES_CORES=fc;sfc;md;n64",
-        "-DARES_BUILD_LOCAL=OFF", "-DARES_SKIP_DEPS=ON", f"-DENABLE_IPO={IPO}", "-DARES_ENABLE_CHD=OFF", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
-        f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
+    options = ["-DCMAKE_BUILD_TYPE=Release", "-DARES_CORES=fc;sfc;md;n64", "-DARES_BUILD_LOCAL=OFF", "-DARES_SKIP_DEPS=ON", f"-DENABLE_IPO={IPO}", "-DARES_ENABLE_CHD=OFF",
+               "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}"]
+    if ANDROID:
+        # A program that runs during the build has to be made for this computer first. ares looks for it in this folder.
+        tools = source / "build_native"
+        run("cmake", "-S", source, "-B", tools, "-G", "Ninja", "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++", *options)
+        run("cmake", "--build", tools, "--target", "sourcery", "--parallel", JOBS)
+        options.append("-DCMAKE_FIND_PACKAGE_TARGETS_GLOBAL=ON")
+    run("cmake", "-S", source, "-B", out, *options, *extra)
     run("cmake", "--build", out, "--config", "Release", "--target", "richemu_ares",
         "--parallel", JOBS)
     dist = publish(out, "richemu_ares")
@@ -97,12 +120,14 @@ def publish(out, name):
     dist.mkdir(parents=True, exist_ok=True)
     file = f"{name}.dll" if RID.startswith("win") else f"lib{name}.dylib" if RID.startswith("osx") else f"lib{name}.so"
     shutil.copy2(next(p for p in out.rglob(file) if p.is_file()), dist)
+    if ANDROID:  # the NDK always puts debug information in
+        run(next(Path(os.environ["ANDROID_NDK_HOME"]).glob("toolchains/llvm/prebuilt/*/bin/llvm-strip")), "--strip-unneeded", dist / file)
     print("built", dist / file)
     return dist
 
 
 def build_ppsspp(extra):
-    source, out = stage("ppsspp"), ROOT / "build/ppsspp"
+    source, out = stage("ppsspp"), build_folder("ppsspp")
     run("cmake", "-S", source, "-B", out, "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
         "-DHEADLESS=OFF", "-DHEADLESS_CROSS=ON", "-DUNITTEST=OFF", "-DATLAS_TOOL=OFF", "-DUSE_DISCORD=OFF",
         "-DUSE_SYSTEM_LIBPNG=OFF", f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
@@ -303,7 +328,7 @@ def build_plain(name, folder, patched=False):
 
 
 def build_achievements(extra):
-    out = ROOT / "build/achievements"
+    out = build_folder("achievements")
     run("cmake", "-S", ROOT / "native/achievements", "-B", out, "-DCMAKE_BUILD_TYPE=Release", *extra)
     run("cmake", "--build", out, "--config", "Release", "--parallel", JOBS)
     publish(out, "richemu_achievements")
@@ -313,4 +338,4 @@ if __name__ == "__main__":
     {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "xemu": build_xemu, "vita3k": build_vita3k, "pcsx2": build_pcsx2, "rpcs3": build_rpcs3, "achievements": build_achievements,
      "mgba": build_plain("mgba", "mgba"), "melonds": build_plain("melonds", "melonDS"),
      "pcsx": build_plain("pcsx", "pcsx_rearmed"), "ymir": build_plain("ymir", "ymir"),
-     "flycast": build_plain("flycast", "flycast", patched=True)}[sys.argv[1]](sys.argv[2:])
+     "flycast": build_plain("flycast", "flycast", patched=True)}[sys.argv[1]]([*(android_options() if ANDROID else []), *sys.argv[2:]])

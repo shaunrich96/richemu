@@ -1,0 +1,12 @@
+diff --git a/nall/nall/intrinsics.hpp b/nall/nall/intrinsics.hpp
+index e42110f..8d75818 100644
+--- a/nall/nall/intrinsics.hpp
++++ b/nall/nall/intrinsics.hpp
+@@ -65,6 +65,7 @@ namespace nall {
+   };
+ #elif defined(__ANDROID__)
+   #define PLATFORM_ANDROID
++  #define PLATFORM_LINUX  //RichEMU: Android offers what ares needs of Linux
+   struct Platform {
+     static constexpr bool Windows = 0;
+     static constexpr bool MacOS   = 0;

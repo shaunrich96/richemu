@@ -1,0 +1,13 @@
+diff --git a/Source/CMakeLists.txt b/Source/CMakeLists.txt
+index cdfabd3..1a733b1 100644
+--- a/Source/CMakeLists.txt
++++ b/Source/CMakeLists.txt
+@@ -100,7 +100,7 @@ endif()
+ 
+ add_subdirectory(Core)
+ if (ANDROID)
+-  add_subdirectory(Android/jni)
++  add_subdirectory(Android/jni/AndroidCommon)
+ endif()
+ 
+ if (ENABLE_TESTS)
