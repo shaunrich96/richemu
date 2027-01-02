@@ -44,6 +44,8 @@ def build_folder(name):
 
 
 def run(*args, **kw):
+    if ANDROID and args[:2] == ("cmake", "--build"):
+        args += ("--", "-k", "0")  # every mistake at once: nobody builds this on their own computer
     print("+", *args, flush=True)
     subprocess.run([str(a) for a in args], check=True, **kw)
 

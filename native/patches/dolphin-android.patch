@@ -11,3 +11,16 @@ index cdfabd3..1a733b1 100644
  endif()
  
  if (ENABLE_TESTS)
+diff --git a/Source/Core/Common/GL/GLContext.cpp b/Source/Core/Common/GL/GLContext.cpp
+index eef6896..ad130fe 100644
+--- a/Source/Core/Common/GL/GLContext.cpp
++++ b/Source/Core/Common/GL/GLContext.cpp
+@@ -87,7 +87,7 @@ std::unique_ptr<GLContext> GLContext::Create(const WindowSystemInfo& wsi, bool s
+   if (wsi.type == WindowSystemType::Windows)
+     context = std::make_unique<GLContextWGL>();
+ #endif
+-#if defined(ANDROID)
++#if defined(ANDROID) && HAVE_EGL
+   if (wsi.type == WindowSystemType::Android)
+     context = std::make_unique<GLContextEGLAndroid>();
+ #endif

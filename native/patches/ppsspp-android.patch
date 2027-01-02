@@ -1,0 +1,12 @@
+diff --git a/Core/HW/Camera.cpp b/Core/HW/Camera.cpp
+index 48d7c77..019699a 100644
+--- a/Core/HW/Camera.cpp
++++ b/Core/HW/Camera.cpp
+@@ -14,6 +14,7 @@
+ 
+ // Official git repository and contact information can be found at
+ // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
++#include <cstdlib>
+ #include "ppsspp_config.h"
+ #include "Camera.h"
+ #include "Core/Config.h"
