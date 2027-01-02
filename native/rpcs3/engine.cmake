@@ -4,7 +4,7 @@ add_library(richemu_rpcs3 SHARED ${RICHEMU_NATIVE_DIR}/rpcs3/richemu_rpcs3.cpp $
 target_include_directories(richemu_rpcs3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR} ${RICHEMU_NATIVE_DIR}/include ${RICHEMU_NATIVE_DIR}/rpcs3 ${RICHEMU_NATIVE_DIR}/rpcs3/qt)
 # The emulator keeps the last six to itself, but its headers need them.
 target_link_libraries(richemu_rpcs3 PRIVATE rpcs3_emu 3rdparty::fusion 3rdparty::zlib 3rdparty::zstd 3rdparty::libpng 3rdparty::yaml-cpp 3rdparty::glslang 3rdparty::libcurl)
-set_target_properties(richemu_rpcs3 PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden)
+set_target_properties(richemu_rpcs3 PROPERTIES CXX_SCAN_FOR_MODULES OFF CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden)
 if(WIN32)
 	target_compile_definitions(richemu_rpcs3 PRIVATE UNICODE _UNICODE)
 	target_link_libraries(richemu_rpcs3 PRIVATE ws2_32 Iphlpapi Winmm Psapi gdi32 setupapi)

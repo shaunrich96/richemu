@@ -279,6 +279,8 @@ def build_rpcs3(extra):
         "-DWITH_LLVM=ON", "-DSTATIC_LINK_LLVM=ON", *[f"-D{name}={'OFF' if windows else 'ON'}" for name in ("USE_SYSTEM_ZLIB", "USE_SYSTEM_LIBPNG")],
         *([f"-DLLVM_DIR={(out / 'llvm/llvm_build/lib/cmake/llvm').as_posix()}"] if windows else []),
         f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
+    # RichEMU's own files first, which shows a mistake in them in minutes instead of after everything else.
+    run("cmake", "--build", out, "--parallel", JOBS, "--target", *[f"{(ROOT / 'native/rpcs3' / name).as_posix()}^" for name in ("richemu_rpcs3.cpp", "pad.cpp", "texts.cpp")])
     run("cmake", "--build", out, "--target", "richemu_rpcs3", "--parallel", JOBS, "--", "-k", "0")  # all mistakes at once
     dist = publish(out, "richemu_rpcs3")
     resources = dist / "resources/rpcs3"
