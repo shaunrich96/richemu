@@ -29,7 +29,7 @@ Remove-Item (Join-Path $env:RICHEMU_HOME "settings.json")
 $id = (Get-ChildItem (Join-Path $env:RICHEMU_HOME "saves") -Directory | Select-Object -First 1).Name
 $picture = "https://pictures.example/box.png"
 New-Item -ItemType Directory -Force (Join-Path $env:RICHEMU_HOME "art/$id") | Out-Null
-Set-Content -NoNewline (Join-Path $env:RICHEMU_HOME "art/$id/box.url") $picture
+[IO.File]::WriteAllText((Join-Path $env:RICHEMU_HOME "art/$id/box.url"), $picture)
 
 $discord = Open-Discord
 $game = Start-Game
