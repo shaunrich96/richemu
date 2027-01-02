@@ -31,7 +31,10 @@ public sealed class XboxFolder : IDisposable
 
     public NativeCore Start(string disc)
     {
-        var core = Open(Folder.File(disc, TestRom.Program(disc)));
+        // The console keeps the last disc open until it gets another one, and Windows lets nobody write to it then.
+        string game = Path.Combine(Folder.Path, disc);
+        if (!File.Exists(game)) Folder.File(disc, TestRom.Program(disc));
+        var core = Open(game);
         core.Run(120);
         return core;
     }
