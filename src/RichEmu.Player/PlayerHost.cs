@@ -22,7 +22,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     private readonly PlayRequest _request;
     private readonly Game _game;
-    private readonly IEmulatorCore _core;
+    private readonly NativeCore _core;
     private readonly SaveStore _saves;
     private readonly AutoSaver _autoSaver;
     private readonly MappingStore _mappings;
@@ -44,6 +44,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private AppSettings _settings;
     private DiscordPresence? _discord;
     private readonly CoopSession? _coop;
+    private readonly ResponseLimit _response = new();
 
     private SDL_Window* _window;
     private SDL_Renderer* _renderer;
@@ -93,7 +94,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         core.Load(file, new CorePaths(CoreFactory.ResourceFolder, _game.System == SystemId.Psp ? request.Paths.PspMemoryStick : request.Paths.EngineFiles, request.Paths.Bios), save);
         _core = core;
         _autoSaver = new AutoSaver(visiting ? () => [] : _core.GetSave, data => _saves.Write(_game.Id, data), visiting ? [] : save.Length > 0 ? save : _core.GetSave());
-        if (request.Coop is null) return;
+        if (request.Coop is null) { ApplyResponse(); return; }
         try { _coop = new CoopSession(request.Coop, new CoopLink(request.Coop), _core); }
         catch { _core.Dispose(); throw; }
         _coop.Notice += (title, text) => Show(title, text, null);
@@ -196,7 +197,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     }
 
     private (TimeSpan Game, TimeSpan Sound, TimeSpan Save, TimeSpan Draw, TimeSpan Show) _spent;
-    private string Timing => $"{_script!.Updates} screen updates in {_clock.Elapsed.TotalSeconds:0.0} s, longest gap {_script.LongestGap.TotalMilliseconds:0} ms, {_playedSeconds:0.0} s played; game {_spent.Game.TotalMilliseconds:0}, sound {_spent.Sound.TotalMilliseconds:0}, save {_spent.Save.TotalMilliseconds:0}, draw {_spent.Draw.TotalMilliseconds:0} (of it showing {_spent.Show.TotalMilliseconds:0}) ms; {SDL_GetRendererName(_renderer)}, sound device {(_audio != null ? "yes" : "no")}";
+    private string Timing => $"{_script!.Updates} screen updates in {_clock.Elapsed.TotalSeconds:0.0} s, longest gap {_script.LongestGap.TotalMilliseconds:0} ms, {_playedSeconds:0.0} s played; game {_spent.Game.TotalMilliseconds:0}, sound {_spent.Sound.TotalMilliseconds:0}, save {_spent.Save.TotalMilliseconds:0}, draw {_spent.Draw.TotalMilliseconds:0} (of it showing {_spent.Show.TotalMilliseconds:0}) ms; {SDL_GetRendererName(_renderer)}, sound device {(_audio != null ? "yes" : "no")}, shown {Early} frames early";
 
     /// <summary>Quits, unless trophies would be lost; then the player decides.</summary>
     private void RequestQuit()
@@ -280,7 +281,13 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (_coop is null) _core.RunFrame(_input);
             else if (!RunTogether()) { _nextFrame = time; break; }
             _touch.FrameDone();
-            _spent.Game += Stopwatch.GetElapsedTime(start);
+            var took = Stopwatch.GetElapsedTime(start);
+            _spent.Game += took;
+            if (Early > 0 && _response.TooSlow(took.TotalSeconds / length, Early))
+            {
+                ApplyResponse();
+                Show("Button response was lowered for this game", "This computer isn't fast enough for it here.", null);
+            }
             start = Stopwatch.GetTimestamp();
             _achievements?.DoFrame();
             PlaySound();
@@ -301,6 +308,11 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _saveWarned = _autoSaver.Problem is not null;
     }
     private bool _rumbling;
+
+    /// <summary>How many frames early the picture is shown. Never when playing together: everyone's computer would have to do the extra work, and the others' buttons arrive late anyway.</summary>
+    private int Early => _coop is null && _game.System.CanRespondFaster() ? Math.Clamp(_settings.RunAhead, 0, _response.Allowed) : 0;
+    private void ApplyResponse() => _core.SetOption("run_ahead", Early.ToString());
+
     private readonly short[] _sound = new short[32768];
 
     private void PlaySound()

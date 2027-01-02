@@ -17,6 +17,7 @@ extern "C" {
 
 #define RICH_API_VERSION 2
 #define RICH_MAX_PLAYERS 4
+#define RICH_MAX_RUN_AHEAD 2
 
 enum rich_system { RICH_NES = 0, RICH_SNES = 1, RICH_GENESIS = 2, RICH_N64 = 3, RICH_PSP = 4,
   RICH_GB = 5, RICH_GBC = 6, RICH_GBA = 7, RICH_DS = 8, RICH_PS1 = 9, RICH_SATURN = 10, RICH_DREAMCAST = 11, RICH_GAMECUBE = 12, RICH_XBOX = 13, RICH_VITA = 14, RICH_PS2 = 15, RICH_PS3 = 16 };
@@ -47,7 +48,9 @@ RICH_API const char* rich_last_error(void);
 
 /* Options are set before rich_load. Paths are UTF-8.
    "resources": folder with engine data files. "data": writable folder (PSP memory stick, and other files an engine keeps itself).
-   "system": folder where the person puts console BIOS files. */
+   "system": folder where the person puts console BIOS files.
+   "run_ahead" can be changed at any time: 0 to RICH_MAX_RUN_AHEAD, how many frames early rich_get_video shows what the
+   game will draw if the buttons stay as they are. The game, its memory and its sound are not affected. Engines that can't do it ignore it. */
 RICH_API void rich_set_option(const char* name, const char* value);
 
 /* save: bytes earlier returned by rich_get_save, or NULL. */

@@ -63,6 +63,8 @@ struct Host : ares::Platform {
   std::string error;
   bool graphicsFailed = false;
   bool lightGun = false;
+  int runAhead = 0;     // how many frames early the picture is shown
+  bool hidden = false;  // running a frame whose picture is not for showing
 
   auto attach(ares::Node::Object node) -> void override {
     if(auto stream = node->cast<ares::Node::Audio::Stream>()) {
@@ -90,6 +92,7 @@ struct Host : ares::Platform {
   auto refreshRateHint(double rate) -> void override { if(rate > 1) refresh = rate; }
 
   auto video(ares::Node::Video::Screen node, const u32* data, u32 pitch, u32 w, u32 h) -> void override {
+    if(hidden) return;
     pixels.resize((size_t)w * h);
     for(u32 y = 0; y < h; y++) {
       auto source = data + y * (pitch >> 2);
@@ -180,6 +183,23 @@ struct Host : ares::Platform {
     gun->find<ares::Node::Input::Axis>("X")->setValue(onPicture ? screen->viewportX() + (int)(pointer.pointerX * screen->viewportWidth()) : -1);
     gun->find<ares::Node::Input::Axis>("Y")->setValue(onPicture ? screen->viewportY() + (int)(pointer.pointerY * screen->viewportHeight()) : -1);
     gun->find<ares::Node::Input::Button>("Trigger")->setValue(pointer.pointerPressed);
+  }
+
+  // Games take a frame or more to show what a button did. So run the frame, look at what the next ones will show if the
+  // buttons stay as they are, show that, and go back. The game itself and its sound are the same as without this.
+  auto runWithLessLag() -> void {
+    hidden = true;
+    root->run();
+    hidden = false;
+    auto state = root->serialize(false);  // unlike a save state, this changes nothing, but only fits this very run of the game
+    ares::silent = true;
+    ares::setRunAhead(true);  // skips drawing
+    for(int frame = 1; frame < runAhead; frame++) root->run();
+    ares::setRunAhead(false);
+    root->run();
+    ares::silent = false;
+    state.setReading();
+    root->unserialize(state);
   }
 
   // Save states don't say which controller was connected, so they are always made and loaded with the gamepad.
@@ -317,7 +337,10 @@ extern "C" {
 
 int rich_api_version(void) { return RICH_API_VERSION; }
 const char* rich_last_error(void) { return host.error.c_str(); }
-void rich_set_option(const char* name, const char* value) { host.options[name] = value; }
+void rich_set_option(const char* name, const char* value) {
+  if(!strcmp(name, "run_ahead")) host.runAhead = std::clamp(atoi(value), 0, RICH_MAX_RUN_AHEAD);
+  else host.options[name] = value;
+}
 
 int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save_size) {
   rich_unload();
@@ -415,7 +438,9 @@ void rich_reset(void) { if(host.root) host.root->power(true); }
 void rich_run_frame(void) {
   if(!host.root) return;
   if(host.system == RICH_NES) host.updateLightGun();
-  host.root->run();
+  // The N64 takes too much work to run twice, and a light gun has to see the picture that is on the screen.
+  if(host.runAhead && host.system != RICH_N64 && !host.lightGun && co_serializable()) host.runWithLessLag();
+  else host.root->run();
 }
 
 int rich_status(void) { return host.root ? 0 : 2; }

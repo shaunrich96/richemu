@@ -139,7 +139,25 @@ public sealed record TestRom(SystemId System, string Extension, byte[] Data, Emu
         ];
         const int loop = 28;
         code[^1] = (ushort)(short)((loop - (code.Length - 1)) * 2);
+        return GenesisCartridge(code);
+    }
 
+    /// <summary>Reads the first controller the way 6-button games do and stores the eight bytes it got at 0x20, once per frame.</summary>
+    public static byte[] GenesisSixButtons() => GenesisCartridge(
+    [
+        0x46FC, 0x2700, 0x41F9, 0x00C0, 0x0004, 0x30BC, 0x8004, 0x30BC, 0x8144, // interrupts off, a0 = video control, screen on
+        0x13FC, 0x0040, 0x00A1, 0x0009, 0x45F9, 0x00A1, 0x0003, 0x14BC, 0x0040, // the select line is ours, a2 = controller
+        // loop:
+        0x3010, 0x0800, 0x0003, 0x66F8,                        // wait for the end, then the start, of vblank
+        0x3010, 0x0800, 0x0003, 0x67F8,
+        0x5279, 0x00FF, 0x0010, 0x47F9, 0x00FF, 0x0020, 0x7603, // counter++, a3 = results, four rounds
+        0x14BC, 0x0040, 0x4E71, 0x4E71, 0x16D2,                // select on, read
+        0x14BC, 0x0000, 0x4E71, 0x4E71, 0x16D2, 0x51CB, 0xFFEA, // select off, read, next round
+        0x14BC, 0x0040, 0x6000, 0xFFC4,                        // select on, back to loop
+    ]);
+
+    private static byte[] GenesisCartridge(ushort[] code)
+    {
         var rom = new byte[0x20000];
         BinaryPrimitives.WriteUInt32BigEndian(rom, 0x00FFFE00);
         for (int vector = 4; vector < 0x100; vector += 4) BinaryPrimitives.WriteUInt32BigEndian(rom.AsSpan(vector), 0x200);

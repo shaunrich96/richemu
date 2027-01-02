@@ -26,6 +26,22 @@ public class PlayerLogicTests
         Assert.InRange(VideoLayout.Place(256, 224, 4 / 3.0, 200, 100, ScaleMode.WholePixels).Height, 99, 100);
     }
 
+    [Fact]
+    public void A_slow_computer_gets_fewer_early_frames_and_the_player_can_try_again()
+    {
+        var limit = new ResponseLimit();
+        bool Play(double share, int early) { bool lowered = false; for (int i = 0; i < 240; i++) lowered |= limit.TooSlow(i == 50 ? 30 : share, early); return lowered; }
+        Assert.False(Play(0.4, 2)); // even with one long hitch
+        Assert.Equal(2, limit.Allowed);
+        Assert.True(Play(0.9, 2));
+        Assert.Equal(1, limit.Allowed);
+        Assert.False(Play(0.6, 1));
+        Assert.True(Play(0.8, 1));
+        Assert.Equal(0, limit.Allowed);
+        limit.Restart();
+        Assert.Equal(2, limit.Allowed);
+    }
+
     private readonly RawPad _pad = new();
     private TimeSpan _now;
     private List<MenuCommand> Step(MenuNavigator nav, double seconds = 1 / 60.0) { _now += TimeSpan.FromSeconds(seconds); return [.. nav.Update([_pad], _now)]; }

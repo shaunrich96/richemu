@@ -26,6 +26,12 @@ No other console needs a BIOS file; a real PlayStation, Saturn or Dreamcast one 
 
 PS Vita games have to be `.vpk` or `.zip` files, and can only be saved inside the game. PlayStation 3 games can be a decrypted `.iso`, an encrypted one with its `.dkey` file next to it, a folder as on the disc, or a `.pkg` with its `.rap` file next to it; they too can only be saved inside the game, and need a fast computer. See `docs/superpowers/specs` for the design.
 
+## Button response
+Modern screens react later than an old TV did. To make up for that, NES, SNES, Genesis, Game Boy, Game Boy Color and Game Boy Advance games show what a button does one
+frame (a sixtieth of a second) sooner than the console would. **Settings > Button response**, or **Display and sound** in the pause menu, can make that two frames or turn it off.
+The engine runs each frame, looks one or two frames ahead with the buttons as they are, shows that picture, and goes back (`run_ahead` in `native/include/richemu_core.h`).
+The game itself and its sound are exactly as without it. It is off while playing together and while the NES light gun is in use, and is lowered for a game that the computer can't run fast enough.
+
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses
 **Play with someone nearby**; the others choose **Join a nearby game**. RichEMU finds devices on the same network, and on Windows also devices within

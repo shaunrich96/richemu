@@ -132,7 +132,7 @@ public sealed unsafe partial class PlayerHost
 
     private MenuPage DisplayPage()
     {
-        void Change(AppSettings settings) { _settings = settings; if (!settings.Save(_request.Paths.Settings)) Show("Your settings could not be saved", "", null); _shownFrame = ulong.MaxValue; if (_audio != null) SDL_SetAudioStreamGain(_audio, settings.Volume / 100f); }
+        void Change(AppSettings settings) { _settings = settings; if (!settings.Save(_request.Paths.Settings)) Show("Your settings could not be saved", "", null); _shownFrame = ulong.MaxValue; ApplyResponse(); if (_audio != null) SDL_SetAudioStreamGain(_audio, settings.Volume / 100f); }
         ScaleMode[] modes = Enum.GetValues<ScaleMode>();
         return new("Display and sound",
         [
@@ -143,6 +143,11 @@ public sealed unsafe partial class PlayerHost
             },
             new("Look") { Value = () => _settings.Smooth ? "Smooth" : "Sharp", Adjust = _ => Change(_settings with { Smooth = !_settings.Smooth }) },
             new("Volume") { Value = () => $"{_settings.Volume}%", Adjust = d => Change(_settings with { Volume = Math.Clamp(_settings.Volume + d * 5, 0, 100) }) },
+            .. _game.System.CanRespondFaster() && _coop is null ? (MenuItem[])[new("Button response")
+            {
+                Value = () => _settings.RunAhead switch { <= 0 => "Same as the console", 1 => "Faster", _ => "Fastest" },
+                Adjust = d => { _response.Restart(); Change(_settings with { RunAhead = Math.Clamp(_settings.RunAhead + d, 0, ResponseLimit.Most) }); },
+            }] : [],
         ]) { Hint = "Left and right to change     B Back" };
     }
 }

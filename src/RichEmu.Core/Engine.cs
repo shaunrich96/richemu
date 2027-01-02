@@ -8,6 +8,9 @@ public static class Systems
 
     /// <summary>Whether RichEMU can store a running game. The PS Vita's and PlayStation 3's engines can't; their games only save by themselves.</summary>
     public static bool HasStates(this SystemId system) => system is not (SystemId.Vita or SystemId.Ps3);
+
+    /// <summary>Whether the engine can show what a button does sooner than the console did ("run_ahead" in richemu_core.h).</summary>
+    public static bool CanRespondFaster(this SystemId system) => system is SystemId.Nes or SystemId.Snes or SystemId.Genesis or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba;
 }
 
 /// <summary>Every button on the consoles' pads. Values match rich_button in richemu_core.h.</summary>
