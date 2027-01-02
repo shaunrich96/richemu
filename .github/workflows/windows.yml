@@ -306,6 +306,15 @@ jobs:
           done
           echo "::notice::$(python tools/check_filter.py filter-shots/Off.png filter-shots/CurvedCrt.png)"
           python tools/check_filter.py filter-shots/Off.png filter-shots/CurvedCrt.png
+      - name: Record a game
+        shell: bash
+        run: |
+          pip install -q imageio-ffmpeg pillow
+          # The screen turns red while A is held, in the middle of the recording. The pause before that must not be in it.
+          RICHEMU_HOME="$(cygpath -w "$PWD/recording-home")" RICHEMU_TEST_REPORT=recorded.txt RICHEMU_TEST_SCRIPT="1500:press F9; 2500:down button:Back; 2500:down button:Start; 3200:up button:Back; 3200:up button:Start; 3700:expect menu; 5000:down button:East; 5100:up button:East; 6000:down button:South; 6500:shot recorded.png; 7000:up button:South; 8000:expect game; 8100:quit" \
+            timeout 60 dist/RichEMU-win-x64/RichEMU.exe --play-file roms/Nes.nes --windowed || { cat recorded.txt; exit 1; }
+          cat recorded.txt
+          python tools/check_recording.py recording-home/recordings recorded.png recorded.txt
       - name: Show a game on Discord
         shell: pwsh
         run: ./tests/discord-stand-in.ps1 dist/RichEMU-win-x64/RichEMU.exe roms/Nes.nes

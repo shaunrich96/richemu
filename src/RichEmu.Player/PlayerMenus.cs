@@ -60,6 +60,7 @@ public sealed unsafe partial class PlayerHost
         new("Controls") { Select = () => _menu.Open(_controls.Page) },
         new("Trophies") { Select = () => _menu.Open(TrophiesPage) },
         new("Display and sound") { Select = () => _menu.Open(DisplayPage) },
+        .. RecordItems(),
         new("Restart game") { Select = () => _menu.Open(() => Menus.Confirm(_menu, "Restart the game?", "Anything since your last save is lost.", "Restart", () => { _core.Reset(); _coop?.Jumped(); _achievements?.Reset(); Resume(); })) },
         new("Quit") { Select = () => { RequestQuit(); } },
     ]);
