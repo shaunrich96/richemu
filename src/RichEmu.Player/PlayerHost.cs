@@ -42,6 +42,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private AchievementService? _achievements;
     private string? _achievementsProblem;
+    private readonly GameSettingsStore _ownSettings;
+    /// <summary>What counts for this game: the general settings, with the game's own choices in place of them.</summary>
     private AppSettings _settings;
     private DiscordPresence? _discord;
     private readonly CoopSession? _coop;
@@ -50,6 +52,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private SDL_Window* _window;
     private SDL_Renderer* _renderer;
     private SDL_Texture* _picture, _overlayTexture;
+    private PictureFilter? _filter;
     private SDL_AudioStream* _audio;
     private (int Width, int Height) _pictureSize, _overlaySize;
     private ulong _shownFrame = ulong.MaxValue;
@@ -64,7 +67,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private PlayerHost(PlayRequest request, IReadOnlyList<Disc> discs, string gamePath)
     {
         (_request, _game) = (request, request.Game);
-        _settings = AppSettings.Load(request.Paths.Settings);
+        _ownSettings = new GameSettingsStore(request.Paths.GameSettings);
+        _settings = AppSettings.Load(request.Paths.Settings).For(_game.System, _ownSettings.Load(_game.Id));
         // Consoles that are set up differently would not stay in step.
         var options = request.Coop?.Options ?? new CoopOptions(_settings.N64Scale, _settings.SnesAccurate, _settings.GenesisSixButtons);
         _saves = new SaveStore(request.Paths.Saves);
@@ -164,6 +168,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
                 if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) RequestQuit();
                 // Alt+Tab and the like: don't let a game run on while the player is elsewhere.
                 if (e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
+                if (e.Type is SDL_EventType.SDL_EVENT_RENDER_TARGETS_RESET or SDL_EventType.SDL_EVENT_RENDER_DEVICE_RESET) _filter?.Dispose();
                 _pads.Handle(e);
                 HandleTouch(e);
                 HandleRecordKey(e);
@@ -253,6 +258,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _window = SDL_CreateWindow(_game.Title, 1280, 720, flags);
         _renderer = _window == null ? null : SDL_CreateRenderer(_window, (byte*)null);
         if (_renderer == null) throw new EmulationException("The game window could not be opened. " + SDL_GetError());
+        _filter = new PictureFilter(_renderer);
         SDL_SetRenderVSync(_renderer, 1);
         if (!_request.Windowed && !_game.System.HasTouchScreen()) SDL_HideCursor();
         SDL_DisableScreenSaver();
@@ -360,7 +366,6 @@ public sealed unsafe partial class PlayerHost : IDisposable
                 _picture = SDL_CreateTexture(_renderer, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888, SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, video.Width, video.Height);
                 _pictureSize = (video.Width, video.Height);
             }
-            SDL_SetTextureScaleMode(_picture, _settings.Smooth ? SDL_ScaleMode.SDL_SCALEMODE_LINEAR : SDL_ScaleMode.SDL_SCALEMODE_PIXELART);
             fixed (uint* pixels = video.Pixels) SDL_UpdateTexture(_picture, null, (nint)pixels, video.Width * 4);
             _shownFrame = video.Number;
         }
@@ -371,6 +376,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         {
             var area = VideoLayout.Place(video.Width, video.Height, video.Aspect, width, height, _settings.Scale);
             _touch.Picture = area;
+            _touch.Curved = Filter == ScreenFilter.CurvedCrt;
             DrawPicture(area);
         }
         DrawRecordLight(height);
@@ -381,9 +387,15 @@ public sealed unsafe partial class PlayerHost : IDisposable
     }
     private int _toastVersion;
 
-    /// <summary>Draws the game's picture on whatever is being drawn to: the window, or a video.</summary>
+    private ScreenFilter Filter => _game.System.UsedTelevision() ? _settings.Filter : ScreenFilter.Off;
+
+    /// <summary>Draws the game's picture, with its filter, on whatever is being drawn to: the window, or a video.</summary>
     private void DrawPicture(Area area)
     {
+        bool smooth = _settings.Smooth || Filter >= ScreenFilter.Crt; // a tube has no hard edges between dots
+        SDL_SetTextureScaleMode(_picture, smooth ? SDL_ScaleMode.SDL_SCALEMODE_LINEAR : SDL_ScaleMode.SDL_SCALEMODE_PIXELART);
+        SDL_SetTextureBlendMode(_picture, SDL_BlendMode.SDL_BLENDMODE_NONE);
+        if (Filter != ScreenFilter.Off && _filter!.Draw(_picture, _pictureSize.Width, _pictureSize.Height, area, Filter)) return;
         var target = new SDL_FRect { x = area.X, y = area.Y, w = area.Width, h = area.Height };
         SDL_RenderTexture(_renderer, _picture, null, &target);
     }
@@ -434,6 +446,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _overlay.Dispose();
         _http.Dispose();
         if (_audio != null) SDL_DestroyAudioStream(_audio);
+        _filter?.Dispose();
         if (_picture != null) SDL_DestroyTexture(_picture);
         if (_overlayTexture != null) SDL_DestroyTexture(_overlayTexture);
         if (_renderer != null) SDL_DestroyRenderer(_renderer);

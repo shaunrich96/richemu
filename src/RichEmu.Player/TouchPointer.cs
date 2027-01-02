@@ -15,6 +15,8 @@ public sealed class TouchPointer : IInputState
 
     /// <summary>Where the game's picture is on the screen, in the same units as the touches.</summary>
     public Area Picture { get; set; }
+    /// <summary>The picture is drawn bulging like a television's glass, so a touch has to be straightened out.</summary>
+    public bool Curved { get; set; }
 
     public bool Button(int player, EmuButton button) => false;
     public (short X, short Y) Stick(int player) => (0, 0);
@@ -52,6 +54,8 @@ public sealed class TouchPointer : IInputState
     // The aim stays where it was after the finger lifts, because light gun games look for the hit a few frames after the shot.
     private void Aim(float x, float y)
     {
-        if (Picture.Width > 0 && Picture.Height > 0) (_x, _y) = ((x - Picture.X) / (double)Picture.Width, (y - Picture.Y) / (double)Picture.Height);
+        if (Picture.Width <= 0 || Picture.Height <= 0) return;
+        (_x, _y) = ((x - Picture.X) / (double)Picture.Width, (y - Picture.Y) / (double)Picture.Height);
+        if (Curved) (_x, _y) = Curve.ToPicture(_x, _y);
     }
 }

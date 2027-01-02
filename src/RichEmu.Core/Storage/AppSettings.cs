@@ -7,12 +7,17 @@ public enum ScaleMode { Fit, WholePixels, Stretch }
 /// <summary>How the games on a shelf are sorted.</summary>
 public enum GameOrder { Title, RecentlyPlayed, RecentlyAdded, MostPlayed, Released, Console }
 
+/// <summary>Makes the picture look like an old television's.</summary>
+public enum ScreenFilter { Off, Scanlines, Crt, CurvedCrt }
+
 public sealed record AppSettings
 {
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+    internal static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() }, IgnoreReadOnlyProperties = true };
 
     public ScaleMode Scale { get; init; } = ScaleMode.Fit;
     public bool Smooth { get; init; }
+    /// <summary>Only for consoles that were played on a television; see <see cref="Systems.UsedTelevision"/>.</summary>
+    public ScreenFilter Filter { get; init; }
     public int Volume { get; init; } = 100;
     /// <summary>How many lines tall recorded videos are: 720 or 1080.</summary>
     public int RecordingHeight { get; init; } = 1080;
@@ -42,6 +47,27 @@ public sealed record AppSettings
     /// <summary>Where saves are backed up and shared with the person's other computers. Empty means nowhere.</summary>
     public string SaveFolder { get; init; } = "";
     public GameOrder LibraryOrder { get; init; } = GameOrder.Title;
+
+    /// <summary>The console's detail setting, or null if its engine has none.</summary>
+    public int? DetailFor(SystemId system) => system switch
+    {
+        SystemId.N64 => N64Scale, SystemId.Psp => PspScale, SystemId.Dreamcast => DreamcastScale, SystemId.GameCube => GameCubeScale,
+        SystemId.Xbox => XboxScale, SystemId.Vita => VitaScale, SystemId.Ps2 => Ps2Scale, SystemId.Ps3 => Ps3Scale, _ => null,
+    };
+
+    public AppSettings WithDetail(SystemId system, int scale) => system switch
+    {
+        SystemId.N64 => this with { N64Scale = scale }, SystemId.Psp => this with { PspScale = scale }, SystemId.Dreamcast => this with { DreamcastScale = scale },
+        SystemId.GameCube => this with { GameCubeScale = scale }, SystemId.Xbox => this with { XboxScale = scale }, SystemId.Vita => this with { VitaScale = scale },
+        SystemId.Ps2 => this with { Ps2Scale = scale }, SystemId.Ps3 => this with { Ps3Scale = scale }, _ => this,
+    };
+
+    /// <summary>These settings with one game's own choices in place of the general ones. Never save the result as the general settings.</summary>
+    public AppSettings For(SystemId system, GameSettings game) =>
+        (game.Detail is { } detail ? WithDetail(system, detail) : this) with
+        {
+            Scale = game.Scale ?? Scale, Smooth = game.Smooth ?? Smooth, Filter = game.Filter ?? Filter, SnesAccurate = game.SnesAccurate ?? SnesAccurate,
+        };
 
     public static AppSettings Load(string path)
     {
@@ -74,6 +100,8 @@ public sealed class AppPaths(string root)
     public string Saves => Path.Combine(Root, "saves");
     public string Art => Path.Combine(Root, "art");
     public string Controls => Path.Combine(Root, "controls.json");
+    /// <summary>Choices made for one game only; see <see cref="GameSettingsStore"/>.</summary>
+    public string GameSettings => Path.Combine(Root, "game-settings");
     public string Settings => Path.Combine(Root, "settings.json");
     public string Account => Path.Combine(Root, "account.bin");
     /// <summary>The PSP's memory stick, where its games keep their saves.</summary>

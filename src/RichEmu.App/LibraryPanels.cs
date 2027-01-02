@@ -59,17 +59,17 @@ public sealed partial class LibraryWindow
 
     // ---- settings
 
+    private static Control Choice<T>(string label, (string Name, T Value)[] options, T current, Action<T> changed)
+    {
+        var box = new ComboBox { ItemsSource = options.Select(o => o.Name).ToList(), SelectedIndex = Math.Max(0, Array.FindIndex(options, o => Equals(o.Value, current))), HorizontalAlignment = HorizontalAlignment.Stretch };
+        box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) changed(options[box.SelectedIndex].Value); };
+        return Field(label, box);
+    }
+
     private void ShowSettings()
     {
         var settings = AppSettings.Load(_paths.Settings);
         void Keep(Func<AppSettings, AppSettings> change) { settings = change(settings); if (!settings.Save(_paths.Settings)) SayBriefly("Your settings could not be saved"); }
-        Control Choice<T>(string label, (string Name, T Value)[] options, T current, Action<T> changed)
-        {
-            var box = new ComboBox { ItemsSource = options.Select(o => o.Name).ToList(), SelectedIndex = Math.Max(0, Array.FindIndex(options, o => Equals(o.Value, current))), HorizontalAlignment = HorizontalAlignment.Stretch };
-            box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) changed(options[box.SelectedIndex].Value); };
-            return Field(label, box);
-        }
-
         var folders = new StackPanel { Spacing = 4 };
         foreach (string folder in _db.Folders)
         {
@@ -86,17 +86,12 @@ public sealed partial class LibraryWindow
             Head("Game folders"), folders, Flat("play", "Add a game folder", AddFolder), Flat("plain", "Look for new games now", () => { CloseOverlay(); _db.ForgetPassedOver(); _ = ScanAsync(); }),
             Head("RetroAchievements"), AccountPanel(),
             Head("Picture"),
-            Choice("Picture size", [("Fit the screen", ScaleMode.Fit), ("Whole pixels", ScaleMode.WholePixels), ("Stretch", ScaleMode.Stretch)], settings.Scale, v => Keep(s => s with { Scale = v })),
-            Choice("Look", [("Sharp", false), ("Smooth", true)], settings.Smooth, v => Keep(s => s with { Smooth = v })),
-            Choice("Nintendo 64 detail", [("Original", 1), ("2x", 2), ("4x, needs a strong graphics card", 4)], settings.N64Scale, v => Keep(s => s with { N64Scale = v })),
-            Choice("PSP detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x", 4)], settings.PspScale, v => Keep(s => s with { PspScale = v })),
-            Choice("Dreamcast detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.DreamcastScale, v => Keep(s => s with { DreamcastScale = v })),
-            Choice("GameCube detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.GameCubeScale, v => Keep(s => s with { GameCubeScale = v })),
-            Choice("Xbox detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.XboxScale, v => Keep(s => s with { XboxScale = v })),
-            Choice("PS Vita detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.VitaScale, v => Keep(s => s with { VitaScale = v })),
-            Choice("PlayStation 2 detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.Ps2Scale, v => Keep(s => s with { Ps2Scale = v })),
-            Choice("PlayStation 3 detail", [("Original", 1), ("2x, needs a strong graphics card", 2), ("3x, needs a very strong graphics card", 3)], settings.Ps3Scale, v => Keep(s => s with { Ps3Scale = v })),
-            Choice("SNES picture", [("Standard", false), ("Extra accurate, needs a fast computer", true)], settings.SnesAccurate, v => Keep(s => s with { SnesAccurate = v })),
+            Choice("Picture size", SizeChoices, settings.Scale, v => Keep(s => s with { Scale = v })),
+            Choice("Look", LookChoices, settings.Smooth, v => Keep(s => s with { Smooth = v })),
+            Choice("TV filter", FilterChoices, settings.Filter, v => Keep(s => s with { Filter = v })),
+            Note("The TV filter is for consoles that were played on a television. Handhelds keep a clean picture. Each game can also have its own picture settings, from its page in the library."),
+            .. DetailSystems.Select(c => Choice($"{c.Name} detail", DetailChoices(c.System), settings.DetailFor(c.System)!.Value, v => Keep(s => s.WithDetail(c.System, v)))),
+            Choice("SNES picture", SnesChoices, settings.SnesAccurate, v => Keep(s => s with { SnesAccurate = v })),
             Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
             .. OperatingSystem.IsWindows() ? [Head("Video recording"),
                 Note("While playing, press F9 or choose Record video in the pause menu. Videos have the game's picture and sound, without menus or the time spent paused."),

@@ -104,7 +104,7 @@ public sealed partial class LibraryWindow
         async void Begin()
         {
             start.IsEnabled = false;
-            var settings = AppSettings.Load(_paths.Settings);
+            var settings = AppSettings.Load(_paths.Settings).For(game.System, new GameSettingsStore(_paths.GameSettings).Load(game.Id));
             var ready = await lobby.StartAsync(new CoopOptions(settings.N64Scale, settings.SnesAccurate, settings.GenesisSixButtons));
             if (_lobby != lobby) return;
             if (ready is null) { Fill(); return; }

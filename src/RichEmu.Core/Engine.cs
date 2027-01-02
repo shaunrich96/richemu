@@ -6,6 +6,9 @@ public static class Systems
 {
     public static bool HasTouchScreen(this SystemId system) => system is SystemId.Ds or SystemId.Vita;
 
+    /// <summary>Consoles that were connected to a television, unlike handhelds with a screen of their own.</summary>
+    public static bool UsedTelevision(this SystemId system) => system is not (SystemId.Psp or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds or SystemId.Vita);
+
     /// <summary>Whether RichEMU can store a running game. The PS Vita's and PlayStation 3's engines can't; their games only save by themselves.</summary>
     public static bool HasStates(this SystemId system) => system is not (SystemId.Vita or SystemId.Ps3);
 }
