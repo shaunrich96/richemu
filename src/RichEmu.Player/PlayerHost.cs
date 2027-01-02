@@ -25,6 +25,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private readonly IEmulatorCore _core;
     private readonly SaveStore _saves;
     private readonly AutoSaver _autoSaver;
+    private readonly DiscTray _tray;
     private readonly MappingStore _mappings;
     private readonly PadManager _pads = new();
     private readonly RawPad[] _lastRaw = [new(), new(), new(), new()];
@@ -59,7 +60,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private (int Menu, int Toasts, int Pressed, string? Prompt) _drawn = (-1, 0, 0, null);
     private double _playedSeconds;
 
-    private PlayerHost(PlayRequest request)
+    private PlayerHost(PlayRequest request, IReadOnlyList<Disc> discs)
     {
         (_request, _game) = (request, request.Game);
         _settings = AppSettings.Load(request.Paths.Settings);
@@ -88,11 +89,18 @@ public sealed unsafe partial class PlayerHost : IDisposable
         core.SetOption("genesis_pad", options.GenesisSixButtons ? "6" : "3");
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
         bool visiting = request.Coop is { IsHost: false }; // in someone else's game, whose progress is theirs
-        byte[] save = visiting ? [] : _saves.Read(_game.Id);
+        // All discs of a game share a memory card, as they would in a console.
+        string[] discIds = [.. discs.Select(d => d.GameId).Distinct()];
+        var apart = discIds.Length > 1 ? _saves.JoinCards(discIds) : [];
+        string card = discIds.Length > 0 ? _saves.CardOwner(discIds) : _game.Id;
+        byte[] save = visiting ? [] : _saves.Read(card);
         string file = RomIdentifier.ForEngine(_game.Path, _game.System, _game.Id, request.Paths.Cache);
         core.Load(file, new CorePaths(CoreFactory.ResourceFolder, _game.System == SystemId.Psp ? request.Paths.PspMemoryStick : request.Paths.EngineFiles, request.Paths.Bios), save);
         _core = core;
-        _autoSaver = new AutoSaver(visiting ? () => [] : _core.GetSave, data => _saves.Write(_game.Id, data), visiting ? [] : save.Length > 0 ? save : _core.GetSave());
+        _tray = new DiscTray(core, discs, _game.Path);
+        foreach (string id in apart)
+            Show($"Saves of disc {discs.First(d => d.GameId == id).Number} were not added", "The memory card that the discs share has no room for them. Delete saves you don't need, and they are added the next time you play.", null);
+        _autoSaver = new AutoSaver(visiting ? () => [] : _core.GetSave, data => _saves.Write(card, data), visiting ? [] : save.Length > 0 ? save : _core.GetSave());
         if (request.Coop is null) return;
         try { _coop = new CoopSession(request.Coop, new CoopLink(request.Coop), _core); }
         catch { _core.Dispose(); throw; }
@@ -103,8 +111,12 @@ public sealed unsafe partial class PlayerHost : IDisposable
     public static string? Run(PlayRequest request)
     {
         if (!File.Exists(request.Game.Path)) return $"\"{request.Game.Title}\" is no longer at {request.Game.Path}.";
+        var discs = request.Game.System == SystemId.Ps1 ? FindDiscs(request) : [];
+        string card = request.Game.Id;
+        try { if (discs.Count > 0) card = new SaveStore(request.Paths.Saves).CardOwner([.. discs.Select(d => d.GameId)]); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"The saves of {request.Game.Title} could not be read. {e.Message}"; }
         // Two copies of one game would overwrite each other's saves. Someone visiting another player's game saves nothing.
-        using var only = new Mutex(false, "RichEMU-" + request.Game.Id + (request.Coop is { IsHost: false } ? "-" + Environment.ProcessId : ""));
+        using var only = new Mutex(false, "RichEMU-" + card + (request.Coop is { IsHost: false } ? "-" + Environment.ProcessId : ""));
         try { if (!only.WaitOne(0)) return $"{request.Game.Title} is already running."; }
         catch (AbandonedMutexException) { } // the last run ended badly; the game is ours now
         var context = SynchronizationContext.Current;
@@ -112,13 +124,21 @@ public sealed unsafe partial class PlayerHost : IDisposable
             return "The display could not be opened. " + SDL_GetError();
         try
         {
-            using var host = new PlayerHost(request);
+            using var host = new PlayerHost(request, discs);
             host.Loop();
             return null;
         }
         catch (EmulationException e) { return e.Message; }
         catch (Exception e) { return $"{request.Game.Title} had to close because of an unexpected problem. {e.Message}"; }
         finally { SynchronizationContext.SetSynchronizationContext(context); SDL_Quit(); only.ReleaseMutex(); }
+    }
+
+    private static IReadOnlyList<Disc> FindDiscs(PlayRequest request)
+    {
+        IReadOnlyList<Game> library = [];
+        try { using var db = new LibraryDb(request.Paths.Library); library = db.Games(); }
+        catch (Exception) { } // discs beside this one are found without it
+        return DiscSet.Find(request.Game.Path, request.Game.Id, library);
     }
 
     public static void ShowError(string title, string message) => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR, title, message, null);
