@@ -12,14 +12,16 @@ index 0b1f6fc..40fee98 100644
  	target_compile_definitions(3rdparty_feralinteractive INTERFACE -DGAMEMODE_AVAILABLE)
  	target_link_libraries(3rdparty_feralinteractive INTERFACE feralinteractive)
 diff --git a/3rdparty/llvm/CMakeLists.txt b/3rdparty/llvm/CMakeLists.txt
-index 008af3e..8a8ac7f 100644
+index 008af3e..1da28b9 100644
 --- a/3rdparty/llvm/CMakeLists.txt
 +++ b/3rdparty/llvm/CMakeLists.txt
-@@ -85,7 +85,9 @@ if(WITH_LLVM)
+@@ -84,8 +84,10 @@ if(WITH_LLVM)
+ 
  		# For Windows x86 (not Windows AArch64) only when BUILD_LLVM is enabled and
  		# for Linux x86 (not Linux AArch64) even if BUILD_LLVM is disabled (precompiled llvm used)
- 		if(LLVM_USE_INTEL_JITEVENTS OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND COMPILER_X86))
+-		if(LLVM_USE_INTEL_JITEVENTS OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND COMPILER_X86))
 -			list (APPEND LLVM_ADDITIONAL_LIBS IntelJITEvents)
++		if(LLVM_USE_INTEL_JITEVENTS OR MSVC OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND COMPILER_X86))
 +			if(TARGET LLVMIntelJITEvents) # Ubuntu's LLVM is built without it
 +				list (APPEND LLVM_ADDITIONAL_LIBS IntelJITEvents)
 +			endif()
