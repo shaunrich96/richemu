@@ -64,7 +64,10 @@ adb shell input swipe $((w * 89 / 100)) $((h * 80 / 100)) $((w * 89 / 100)) $((h
 adb shell input keyevent BACK; sleep 2; screen hand-3-menu
 adb shell input keyevent BACK; sleep 2
 adb shell cmd window user-rotation lock 1; sleep 4; screen hand-4-turned
-adb shell am start -a android.settings.SETTINGS > /dev/null; sleep 3
+adb shell am start -a android.settings.SETTINGS > /dev/null
+# Android only tells the game once the other app has drawn itself, which takes a while here.
+state() { adb shell dumpsys activity activities | grep -A25 "Hist .*GameActivity" | grep -oE "state=[A-Z]+" | head -1; }
+for i in $(seq 30); do sleep 1; [ "$(state)" = state=STOPPED ] && break; done; echo "the game's screen after $i s: $(state)"; sleep 2
 adb shell dumpsys activity activities | grep topResumedActivity | grep -q $app && fail "the game did not make way for another app"
 adb shell pidof $app:game > /dev/null || fail "the game did not survive going to another app"
 adb shell am start -n $app/.StartActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null; sleep 4; screen hand-5-back
