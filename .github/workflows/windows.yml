@@ -313,13 +313,19 @@ jobs:
         shell: pwsh
         run: |
           Start-Process (Get-Item dist\RichEMU-Setup-*.exe).FullName "/CURRENTUSER"
-          for ($i = 0; $i -lt 30 -and -not ($wizard = Get-Process RichEMU-Setup-* | Where-Object MainWindowTitle -like "Setup*"); $i++) { Start-Sleep 1 }
-          if (-not $wizard) { throw "the setup wizard did not open" }
+          # Only the wizard's own window, whatever else is on the desktop or in front of it.
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -Namespace Shot -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr FindWindow(string kind, IntPtr title); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, [Out] int[] sides); [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);'
+          for ($i = 0; $i -lt 60 -and ($window = [Shot.Win]::FindWindow("TWizardForm", [IntPtr]::Zero)) -eq [IntPtr]::Zero; $i++) { Start-Sleep 1 }
+          if ($window -eq [IntPtr]::Zero) { throw "the setup wizard did not open" }
           Start-Sleep 2
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
-          [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+          $sides = [int[]]::new(4)
+          if (-not [Shot.Win]::GetWindowRect($window, $sides)) { throw "the setup wizard has no size" }
+          $picture = [Drawing.Bitmap]::new($sides[2] - $sides[0], $sides[3] - $sides[1])
+          $canvas = [Drawing.Graphics]::FromImage($picture); $target = $canvas.GetHdc()
+          $drawn = [Shot.Win]::PrintWindow($window, $target, 2)
+          $canvas.ReleaseHdc($target)
+          if (-not $drawn) { throw "the setup wizard could not be photographed" }
           $picture.Save("$PWD\shots\setup.png")
           Get-Process RichEMU-Setup-* | Stop-Process -Force
           # The logo is the tallest green shape. Only the leg of its R, far left, reaches the last row; the first row spans the name.
