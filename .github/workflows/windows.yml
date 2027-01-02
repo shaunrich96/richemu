@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [ares, ppsspp, mgba, melonds, pcsx, ymir, flycast, dolphin, vita3k, achievements]
+        name: [ares, ppsspp, mgba, melonds, pcsx, ymir, flycast, dolphin, vita3k, pcsx2, rpcs3, achievements]
     env:
       RICHEMU_RELEASE: "1"
       RICHEMU_JOBS: "4"
@@ -57,20 +57,26 @@ jobs:
               watcher/watcher wil xxhash/xxHash zlib-ng/zlib-ng zstd/zstd libusb/libusb hidapi/hidapi-src
           elif [ "${{ matrix.name }}" = vita3k ]; then
             git -C third_party/vita3k submodule update --init --recursive --depth 1 --jobs 8
+          elif [ "${{ matrix.name }}" = rpcs3 ]; then
+            # All but LLVM, which build.py fetches ready-made, and parts that RichEMU leaves out.
+            cd third_party/rpcs3
+            git submodule update --init --depth 1 --jobs 8 $(git config -f .gitmodules --get-regexp '\.path$' | cut -d' ' -f2 | grep -vE 'llvm|discord-rpc|feralinteractive')
           fi
       - id: cache
         uses: actions/cache@v4
         with:
           path: build/native/win-x64
           key: ${{ matrix.name }}-${{ hashFiles(format('native/{0}/**', matrix.name), 'native/include/**', 'native/build.py', format('native/patches/{0}*', matrix.name)) }}-${{ hashFiles('.gitmodules') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           path: ${{ github.workspace }}/.ccache
-          key: ccache-${{ matrix.name }}-${{ github.run_id }}
+          key: ccache-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-${{ matrix.name }}-
       - uses: ilammy/msvc-dev-cmd@v1
         if: steps.cache.outputs.cache-hit != 'true'
+      - uses: jakoch/install-vulkan-sdk-action@v1
+        if: matrix.name == 'rpcs3' && steps.cache.outputs.cache-hit != 'true'
       - name: Build
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
@@ -88,9 +94,19 @@ jobs:
           elif [ "${{ matrix.name }}" = vita3k ]; then
             "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows-static-md
             python native/build.py vita3k -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DOPENSSL_ROOT_DIR=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md" -DOPENSSL_USE_STATIC_LIBS=ON
+          elif [ "${{ matrix.name }}" = pcsx2 ]; then
+            "$VCPKG_INSTALLATION_ROOT/vcpkg" install --triplet x64-windows-static-md-release libpng libjpeg-turbo zlib zstd lz4 libwebp freetype directx-headers
+            python native/build.py pcsx2 -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DVCPKG_TARGET_TRIPLET=x64-windows-static-md-release \
+              "-DCMAKE_TOOLCHAIN_FILE=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake"
           else
             python native/build.py ${{ matrix.name }} -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           fi
+      # Also after a failed build, so that the next try continues where this one stopped.
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         with:
           name: engine-${{ matrix.name }}
@@ -241,7 +257,7 @@ jobs:
                   runtime = re.match(r"(msvcp|vcruntime|concrt|libc\+\+|libunwind)", need, re.I)
                   if runtime and not local: bad.append(f"{dll.name} needs {need}, which is not included")
                   if not runtime and not local and not (system / need).exists() and not need.lower().startswith("api-ms-"): bad.append(f"{dll.name} needs {need}, which Windows doesn't have")
-          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir flycast dolphin xemu vita3k achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
+          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir flycast dolphin xemu vita3k pcsx2 rpcs3 achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
           assert not missing, f"engines are missing: {missing}"
           assert not bad, "\n".join(bad)
       - name: Start the finished program

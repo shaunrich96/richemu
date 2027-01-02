@@ -26,9 +26,17 @@ public sealed class FirmwareTests : IDisposable
     }
 
     [Fact]
+    public void Keeps_both_consoles_apart()
+    {
+        Assert.Equal("PlayStation 3", FirmwareFiles.Add(_folder.File("PS3UPDAT.PUP", Update(0)), Bios));
+        Assert.Equal("PS Vita", FirmwareFiles.Add(_folder.File("PSVUPDAT.PUP", Update(1)), Bios));
+        Assert.Equal(["PlayStation 3", "PS Vita"], FirmwareFiles.Installed(Bios).Select(f => f.Console));
+    }
+
+    [Fact]
     public void Leaves_other_files_alone()
     {
-        Assert.Null(FirmwareFiles.Add(_folder.File("PS3UPDAT.PUP", Update(0)), Bios));
+        Assert.Null(FirmwareFiles.Add(_folder.File("other.PUP", Update(2)), Bios));
         Assert.Null(FirmwareFiles.Add(_folder.File("short.PUP", [1, 2, 3]), Bios));
         Assert.Null(FirmwareFiles.Add(Path.Combine(_folder.Path, "missing.PUP"), Bios));
         Assert.Empty(FirmwareFiles.Installed(Bios));

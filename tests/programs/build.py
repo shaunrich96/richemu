@@ -109,6 +109,36 @@ def ps1():
                    b"PLAYSTATION", b"RICHEMU", boot=bytes(4 * 2048) + license), 2)
 
 
+def ps2_bios():
+    """Takes the place of the console's BIOS, for both processors. Only its used beginning; the tests fill it up to 4 MB."""
+    flags = ["-mabi=32", "-msoft-float", "-mno-abicalls", "-fno-pic", "-G0", "-ffunction-sections", "-Wl,--entry=main", "-fno-tree-loop-distribute-patterns"]
+    part = lambda name, address, cpu: compile("mipsel-linux-gnu", name, [f"{name}.c"], address, cpu, *flags)
+    boot = compile("mipsel-linux-gnu", "ps2", ["ps2.s"], 0xBFC00000, "-march=mips3", "-mabi=32", "-Wl,--entry=0")
+    rom = bytearray(0x10000)
+    for at, code in (0, boot), (0x1000, part("ps2main", 0xBFC01000, "-march=mips2")), (0x8000, part("ps2io", 0xBFC08000, "-march=r3000")):
+        rom[at:at + len(code)] = code
+    # The table of files by which BIOSes are recognized, and its entry that says which one this is.
+    version = b"0100XC20270101\n".ljust(16, b"\0")
+    files = [(b"RESET", len(rom)), (b"ROMDIR", 64), (b"ROMVER", len(version)), (b"", 0)]
+    return bytes(rom) + b"".join(name.ljust(10, b"\0") + struct.pack("<HI", 0, size) for name, size in files) + version
+
+
+def ps2():
+    return b"".join(iso([(b"SYSTEM.CNF;1", b"BOOT2 = cdrom0:\\RICH_000.01;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n"), (b"RICH_000.01;1", b"\x7fELF")], b"PLAYSTATION", b"RICHEMU"))
+
+
+def ps3():
+    """An unencrypted program, which RPCS3 can run with its own replacements for the console's firmware."""
+    flags = "-O2", "-mcpu=750", "-msoft-float", "-fno-pic", "-mno-sdata", "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-fno-tree-loop-distribute-patterns", "-e", "_start"
+    code = compile("powerpc-linux-gnu", "ps3", ["ps3.s", "ps3.c"], 0x10000, *flags)
+    at = lambda name: symbol("powerpc-linux-gnu", "ps3", name)
+    parts = [(1, 0x400007, 0x10000, len(code)), (0x60000001, 0, at("process"), 0x20), (0x60000002, 0, at("libraries"), 0x40)]
+    head = b"\x7fELF\x02\x02\x01\x66".ljust(16, b"\0") + struct.pack(">2HI3QI6H", 2, 21, 1, 0x10000, 64, 0, 0, 64, 56, len(parts), 64, 0, 0)
+    for kind, flags, address, size in parts:
+        head += struct.pack(">2I6Q", kind, flags, address, address, address, size, size, 0x10000)
+    return head.ljust(0x10000, b"\0") + code
+
+
 def xbox_bios():
     """Takes the place of the console's BIOS. Nothing in the disc image runs; the program only reads from it."""
     code = compile("x86_64-linux-gnu", "xbox", ["xbox.c"], 0x100000, "-m32", "-march=pentium3", "-mno-sse", "-mno-mmx", "-fno-pic", "-no-pie", "-fno-stack-protector", "-fcf-protection=none", "-fno-asynchronous-unwind-tables", "-Wl,--defsym=_start=main")
@@ -227,7 +257,7 @@ def vita():
     return package.getvalue()
 
 
-PROGRAMS = {"Vita.vpk": vita, "XboxBios.bin": xbox_bios, "Xbox.iso": lambda: xbox(b"CPU "), "XboxGpu.iso": lambda: xbox(b"GPU "), "GameCube.iso": gamecube, "Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
+PROGRAMS = {"Ps3.elf": ps3, "Ps2Bios.bin": ps2_bios, "Ps2.iso": ps2, "Vita.vpk": vita, "XboxBios.bin": xbox_bios, "Xbox.iso": lambda: xbox(b"CPU "), "XboxGpu.iso": lambda: xbox(b"GPU "), "GameCube.iso": gamecube, "Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
 for name, build in PROGRAMS.items():
     if sys.argv[1:] and name not in sys.argv[1:]:
         continue

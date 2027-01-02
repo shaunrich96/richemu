@@ -9,7 +9,7 @@ namespace RichEmu.Library;
 /// <summary>Works out which console a disc is for, and which game it is, from what the disc says about itself.</summary>
 public static partial class DiscIdentifier
 {
-    private static readonly HashSet<string> Types = new([".iso", ".cue", ".chd", ".gdi", ".cdi", ".bin", ".gcm", ".rvz", ".gcz", ".wia", ".ciso", ".pbp", ".xiso"], StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> Types = new([".iso", ".cue", ".chd", ".gdi", ".cdi", ".bin", ".gcm", ".rvz", ".gcz", ".wia", ".ciso", ".pbp", ".xiso", ".cso"], StringComparer.OrdinalIgnoreCase);
 
     public static bool IsCartridge(this SystemId system) => system is SystemId.Nes or SystemId.Snes or SystemId.Genesis or SystemId.N64
         or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds;
@@ -43,6 +43,7 @@ public static partial class DiscIdentifier
             if (type is ".iso" or ".gcm" && GameCube(Head(file, 0, 0x80)) is { } found) return found;
             if (type is ".iso" or ".xiso" && Xbox(file) is { } xbox) return xbox;
             if (type == ".xiso") return null;
+            if (type == ".cso") using (var disc = PspFiles.OpenDisc(path)) return FromTrack(disc);
             foreach (var track in DiscImage.DataTracks(path))
                 using (track)
                     if (FromTrack(track) is { } disc) return disc;
@@ -86,7 +87,7 @@ public static partial class DiscIdentifier
         return null;
     }
 
-    private static RomIdentity? FromTrack(DiscImage track)
+    private static RomIdentity? FromTrack(Stream track)
     {
         var start = Head(track, 0, 0x100);
         if (Sega(start) is { } sega) return sega;
@@ -94,10 +95,12 @@ public static partial class DiscIdentifier
         if (DiscImage.ReadFile(track, "SYSTEM.CNF") is { } settings)
         {
             var boot = BootLine().Match(Encoding.ASCII.GetString(settings));
-            if (!boot.Success) return null; // PlayStation 2 discs say BOOT2
-            string serial = Plain(boot.Groups[1].Value);
-            return SerialShape().IsMatch(serial) ? Found(SystemId.Ps1, serial, serial, null) : Unnamed(SystemId.Ps1, track, null);
+            if (!boot.Success) return null;
+            var system = boot.Groups[1].Success ? SystemId.Ps2 : SystemId.Ps1; // PlayStation 2 discs say BOOT2 = cdrom0:
+            string serial = Plain(boot.Groups[2].Value);
+            return SerialShape().IsMatch(serial) ? Found(system, serial, serial, null) : Unnamed(system, track, null);
         }
+        if (DiscImage.ReadFile(track, "PS3_DISC.SFB") is { } label) return Ps3Files.FromDisc(track, label);
         if (DiscImage.ReadFile(track, "PSX.EXE") is not null) return Unnamed(SystemId.Ps1, track, null);
         // PSP games in a .chd file.
         var psp = PspFiles.Read(track);
@@ -192,7 +195,7 @@ public static partial class DiscIdentifier
 
     private static string Plain(string text) => new([.. text.ToUpperInvariant().Where(char.IsAsciiLetterOrDigit)]);
 
-    [GeneratedRegex(@"BOOT\s*=\s*cdrom:[\\/]*(?:[^\\/\s;]+[\\/])*([^\\/\s;]+)", RegexOptions.IgnoreCase)] private static partial Regex BootLine();
+    [GeneratedRegex(@"BOOT(2)?\s*=\s*cdrom0?:[\\/]*(?:[^\\/\s;]+[\\/])*([^\\/\s;]+)", RegexOptions.IgnoreCase)] private static partial Regex BootLine();
     [GeneratedRegex(@"^[A-Z]{4}\d{5}$")] private static partial Regex SerialShape();
     [GeneratedRegex(@"^[A-Z0-9]{4}$")] private static partial Regex CodeShape();
     [GeneratedRegex(@"(\d)/\d")] private static partial Regex DiscNumber();

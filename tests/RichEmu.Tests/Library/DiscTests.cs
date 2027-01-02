@@ -131,9 +131,79 @@ public sealed class DiscTests : IDisposable
         }
     }
 
+    [Fact]
+    public void PlayStation_2_discs_and_programs()
+    {
+        var disc = TestRom.Program("Ps2.iso");
+        Check(_folder.File("a.iso", disc), SystemId.Ps2, "ps2-rich00001", "RICH00001");
+        Check(_folder.File("b.bin", Raw(disc)), SystemId.Ps2, "ps2-rich00001", "RICH00001");
+        string cue = _folder.File("b.cue", "FILE \"b.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"u8.ToArray());
+        Check(cue, SystemId.Ps2, "ps2-rich00001", "RICH00001");
+        Assert.Equal(Path.Combine(_folder.Path, "b.bin"), RomIdentifier.ForEngine(cue, SystemId.Ps2, "ps2-rich00001", _folder.Path));
+        // The same kind of program file as a PSP's, but for the processor's mark.
+        var program = new byte[0x100];
+        new byte[] { 0x7F, 0x45, 0x4C, 0x46, 1, 1, 1 }.CopyTo(program, 0);
+        new byte[] { 0x01, 0x40, 0x92, 0x20 }.CopyTo(program, 0x24);
+        Assert.Equal(SystemId.Ps2, RomIdentifier.Identify(_folder.File("c.elf", program))!.System);
+        program[0x26] = 0xA2;
+        Assert.Equal(SystemId.Psp, RomIdentifier.Identify(_folder.File("d.elf", program))!.System);
+    }
+
+    /// <summary>The list of facts that Sony's consoles keep about a game.</summary>
+    private static byte[] Sfo(params (string Key, string Value)[] facts)
+    {
+        var keys = new MemoryStream();
+        var values = new MemoryStream();
+        var index = new MemoryStream();
+        foreach (var (key, value) in facts)
+        {
+            index.Write(BitConverter.GetBytes((ushort)keys.Length));
+            index.Write([4, 2]);
+            foreach (int number in new[] { value.Length + 1, value.Length + 1, (int)values.Length }) index.Write(BitConverter.GetBytes(number));
+            keys.Write(Encoding.ASCII.GetBytes(key + "\0"));
+            values.Write(Encoding.ASCII.GetBytes(value + "\0"));
+        }
+        int start = 20 + facts.Length * 16;
+        return [0, .. "PSF"u8, 1, 1, 0, 0, .. BitConverter.GetBytes(start), .. BitConverter.GetBytes(start + (int)keys.Length), .. BitConverter.GetBytes(facts.Length), .. index.ToArray(), .. keys.ToArray(), .. values.ToArray()];
+    }
+
+    [Fact]
+    public void PlayStation_3_games_in_every_form()
+    {
+        string Folder(string name, string category)
+        {
+            string inside = Directory.CreateDirectory(Path.Combine(_folder.Path, name, "PS3_GAME", "USRDIR")).FullName;
+            File.WriteAllBytes(Path.Combine(inside, "..", "PARAM.SFO"), Sfo(("CATEGORY", category), ("TITLE", "Some Game"), ("TITLE_ID", "BLUS30289")));
+            string program = Path.Combine(inside, "EBOOT.BIN");
+            File.WriteAllBytes(program, new byte[2048]);
+            return program;
+        }
+        string game = Folder("game", "DG");
+        Check(game, SystemId.Ps3, "ps3-blus30289", "BLUS30289");
+        Assert.Equal("Some Game", RomIdentifier.Identify(game)!.EmbeddedTitle);
+        Assert.Null(RomIdentifier.Identify(Folder("update", "GD")));
+
+        byte[] Package(byte console, byte contents)
+        {
+            var data = new byte[0x200];
+            new byte[] { 0x7F, (byte)'P', (byte)'K', (byte)'G', 0x80, 0, 0, console, 0, 0, 1, 0, 0, 0, 0, 1 }.CopyTo(data, 0);
+            "UP0001-NPUB30000_00-SOMEGAME00000000"u8.CopyTo(data.AsSpan(0x30));
+            new byte[] { 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0, contents }.CopyTo(data, 0x100);
+            return data;
+        }
+        Check(_folder.File("a.pkg", Package(1, 5)), SystemId.Ps3, "ps3-npub30000", "NPUB30000");
+        Assert.Null(RomIdentifier.Identify(_folder.File("update.pkg", Package(1, 4))));
+        Assert.Null(RomIdentifier.Identify(_folder.File("vita.pkg", Package(2, 5))));
+
+        var program = new byte[0x100];
+        new byte[] { 0x7F, 0x45, 0x4C, 0x46, 2, 2, 1 }.CopyTo(program, 0);
+        program[0x13] = 21;
+        Assert.Equal(SystemId.Ps3, RomIdentifier.Identify(_folder.File("own.elf", program))!.System);
+    }
+
     [Theory]
     [InlineData(".iso"), InlineData(".cue"), InlineData(".chd"), InlineData(".gdi"), InlineData(".cdi"), InlineData(".bin"), InlineData(".gcm"),
-     InlineData(".rvz"), InlineData(".gcz"), InlineData(".wia"), InlineData(".ciso"), InlineData(".pbp"), InlineData(".xiso"), InlineData(".vpk")]
+     InlineData(".rvz"), InlineData(".gcz"), InlineData(".wia"), InlineData(".ciso"), InlineData(".pbp"), InlineData(".xiso"), InlineData(".vpk"), InlineData(".cso"), InlineData(".pkg"), InlineData(".self"), InlineData(".elf")]
     public void Files_that_are_not_games_are_passed_over(string type)
     {
         Assert.Null(RomIdentifier.Identify(_folder.File("empty" + type, [])));

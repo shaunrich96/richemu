@@ -6,7 +6,7 @@ namespace RichEmu.Library;
 public static class FirmwareFiles
 {
     // Both kinds are .PUP files that start with "SCEUF"; the eighth byte tells them apart.
-    private static readonly Dictionary<byte, string> Consoles = new() { [1] = "PS Vita" };
+    private static readonly Dictionary<byte, string> Consoles = new() { [0] = "PlayStation 3", [1] = "PS Vita" };
 
     /// <summary>The console that an update file is for, or null when it isn't one that RichEMU uses.</summary>
     public static string? Recognize(string path)

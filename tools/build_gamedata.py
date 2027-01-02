@@ -13,7 +13,7 @@ SYSTEMS = {
     "genesis": "Sega - Mega Drive - Genesis", "n64": "Nintendo - Nintendo 64", "psp": "Sony - PlayStation Portable",
     "gameboy": "Nintendo - Game Boy", "gameboycolor": "Nintendo - Game Boy Color", "gba": "Nintendo - Game Boy Advance", "ds": "Nintendo - Nintendo DS",
     "ps1": "Sony - PlayStation", "saturn": "Sega - Saturn", "dreamcast": "Sega - Dreamcast", "gamecube": "Nintendo - GameCube", "xbox": "Microsoft - Xbox",
-    "vita": "Sony - PlayStation Vita",
+    "vita": "Sony - PlayStation Vita", "ps2": "Sony - PlayStation 2", "ps3": "Sony - PlayStation 3",
 }
 FIELDS = {"developer": "developer", "publisher": "publisher", "genre": "genre",
           "releaseyear": "releaseyear", "releasemonth": "releasemonth", "maxusers": "users"}
@@ -34,7 +34,7 @@ def quoted(block, key):
 
 ADDED = re.compile(r"\([^()]*(DLC|Theme|Avatar|Unlock Key|Soundtrack|Update|Song Addons|Alternate Color)\b[^()]*\)|\(DLC")
 # Discs are far too big to checksum, so they are found by the serial number that the disc itself carries.
-DISCS = {"psp", "ps1", "saturn", "dreamcast", "gamecube", "xbox", "vita"}
+DISCS = {"psp", "ps1", "saturn", "dreamcast", "gamecube", "xbox", "vita", "ps2", "ps3"}
 
 
 def own_serials(short, block):
@@ -44,7 +44,7 @@ def own_serials(short, block):
         return {s for s in found if re.fullmatch(r"[A-Z0-9]{4}", s)}
     if short == "gamecube":
         return {m[1] for s in found if (m := re.search(r"DOL-([A-Z0-9]{4})", s))}
-    if short in ("ps1", "vita"):
+    if short in ("ps1", "vita", "ps2", "ps3"):
         return {m[1] + m[2] for s in found if (m := re.match(r"([A-Z]{4})-?(\d{5})", s.upper()))}
     if short == "xbox":
         return {m[1] + m[2] for s in found if (m := re.match(r"([A-Z0-9]{2})-?(\d{3})", s.upper()))}

@@ -21,7 +21,7 @@ public sealed partial class MetadataService : IDisposable
         [SystemId.GameBoy] = "Nintendo - Game Boy", [SystemId.GameBoyColor] = "Nintendo - Game Boy Color", [SystemId.Gba] = "Nintendo - Game Boy Advance",
         [SystemId.Ds] = "Nintendo - Nintendo DS", [SystemId.Ps1] = "Sony - PlayStation", [SystemId.Saturn] = "Sega - Saturn",
         [SystemId.Dreamcast] = "Sega - Dreamcast", [SystemId.GameCube] = "Nintendo - GameCube", [SystemId.Xbox] = "Microsoft - Xbox",
-        [SystemId.Vita] = "Sony - PlayStation Vita",
+        [SystemId.Vita] = "Sony - PlayStation Vita", [SystemId.Ps2] = "Sony - PlayStation 2", [SystemId.Ps3] = "Sony - PlayStation 3",
     };
     private static readonly string[] Regions = ["USA", "World", "USA, Europe", "Europe", "Japan, USA", "Japan"];
 

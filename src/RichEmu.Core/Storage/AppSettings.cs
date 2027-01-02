@@ -19,6 +19,9 @@ public sealed record AppSettings
     public int GameCubeScale { get; init; } = 2;
     public int XboxScale { get; init; } = 2;
     public int VitaScale { get; init; } = 2;
+    public int Ps2Scale { get; init; } = 2;
+    /// <summary>A PlayStation 3 asks a lot of a computer as it is, so it starts at the console's own detail.</summary>
+    public int Ps3Scale { get; init; } = 1;
     /// <summary>Draws SNES pictures dot by dot. About three times slower, and only a handful of games look different.</summary>
     public bool SnesAccurate { get; init; }
     /// <summary>A few early Genesis games misbehave with the 6-button pad.</summary>

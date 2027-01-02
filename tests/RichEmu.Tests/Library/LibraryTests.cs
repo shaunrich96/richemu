@@ -100,7 +100,8 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Theory, InlineData(SystemId.Ds, "AMCE", "Mario Kart DS"), InlineData(SystemId.Ps1, "SCUS94900", "Crash Bandicoot"),
-        InlineData(SystemId.GameCube, "GZLE", "The Legend of Zelda: The Wind Waker"), InlineData(SystemId.Xbox, "MS004", "Halo: Combat Evolved"), InlineData(SystemId.Vita, "PCSE00764", "Persona 4: Dancing All Night")]
+        InlineData(SystemId.GameCube, "GZLE", "The Legend of Zelda: The Wind Waker"), InlineData(SystemId.Xbox, "MS004", "Halo: Combat Evolved"), InlineData(SystemId.Vita, "PCSE00764", "Persona 4: Dancing All Night"),
+        InlineData(SystemId.Ps2, "SCUS97472", "Shadow of the Colossus"), InlineData(SystemId.Ps3, "BLUS30289", "007: Blood Stone")]
     public void Games_are_found_by_serial(SystemId system, string serial, string title)
     {
         var facts = GameDatabase.Find(system, [serial])!;

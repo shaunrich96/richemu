@@ -20,6 +20,7 @@ public static class Look
         SystemId.Ps1 => (Color.FromUInt32(0xFF8C93A0), Colors.Black), SystemId.Saturn => (Color.FromUInt32(0xFF2B3A8C), Colors.White),
         SystemId.Dreamcast => (Color.FromUInt32(0xFFFF6A13), Colors.Black), SystemId.GameCube => (Color.FromUInt32(0xFF5B3FA0), Colors.White),
         SystemId.Xbox => (Color.FromUInt32(0xFF107C10), Colors.White), SystemId.Vita => (Color.FromUInt32(0xFF0A5FA8), Colors.White),
+        SystemId.Ps2 => (Color.FromUInt32(0xFF23339B), Colors.White), SystemId.Ps3 => (Color.FromUInt32(0xFF1B1B1F), Colors.White),
         _ => (Color.FromUInt32(0xFFE4EBF0), Colors.Black),
     };
 }

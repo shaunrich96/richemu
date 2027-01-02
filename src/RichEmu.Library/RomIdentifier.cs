@@ -22,7 +22,7 @@ public static class RomIdentifier
         // Disc images say on the inside which console they are for.
         [".cue"] = SystemId.Ps1, [".chd"] = SystemId.Ps1, [".gdi"] = SystemId.Dreamcast, [".cdi"] = SystemId.Dreamcast,
         [".gcm"] = SystemId.GameCube, [".rvz"] = SystemId.GameCube, [".gcz"] = SystemId.GameCube, [".wia"] = SystemId.GameCube, [".ciso"] = SystemId.GameCube,
-        [".xiso"] = SystemId.Xbox, [".vpk"] = SystemId.Vita,
+        [".xiso"] = SystemId.Xbox, [".vpk"] = SystemId.Vita, [".pkg"] = SystemId.Ps3, [".self"] = SystemId.Ps3,
     };
     private const int LargestCartridge = 512 << 20; // the biggest Nintendo DS card
 
@@ -34,6 +34,7 @@ public static class RomIdentifier
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         string extension = Path.GetExtension(path);
+        if (Ps3Files.Identify(path, file) is { } ps3) return ps3;
         if (DiscIdentifier.MayBeDisc(path, file) && DiscIdentifier.Identify(path, file) is { } disc) return disc;
         bool vita = extension.Equals(".vpk", StringComparison.OrdinalIgnoreCase);
         if (!vita && !extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
@@ -88,6 +89,8 @@ public static class RomIdentifier
             if (!File.Exists(plain) && ReadCartridge(path, system) is { } data) Core.Storage.AtomicFile.Write(plain, data);
             return plain;
         }
+        // The PlayStation 2's engine wants the disc itself, not the file that describes it.
+        if (system == SystemId.Ps2 && Path.GetExtension(path).Equals(".cue", StringComparison.OrdinalIgnoreCase)) return DiscImage.Parts(path).FirstOrDefault(File.Exists) ?? path;
         if (system != SystemId.Genesis || Identify(path) is null) return path;
         if (!zipped && new FileInfo(path).Length % 16384 != 512) return path;
         if (ReadCartridge(path, system) is not { } straight || !zipped && straight.AsSpan().SequenceEqual(File.ReadAllBytes(path))) return path;
@@ -168,12 +171,15 @@ public static class RomIdentifier
     private static RomIdentity? IdentifyPsp(Stream file)
     {
         var info = PspFiles.Read(file);
+        var system = SystemId.Psp;
         string serial = new([.. (info?.Serial ?? "").ToUpperInvariant().Where(char.IsAsciiLetterOrDigit)]);
         if (info is null)
         {
             Span<byte> magic = stackalloc byte[4];
             file.Position = 0;
             if (file.ReadAtLeast(magic, 4, false) < 4 || !magic.SequenceEqual("\u007FELF"u8)) return null;
+            // Programs for the PlayStation 2 look the same but for its processor's mark.
+            if (file.Length > 0x34 && (DiscImage.ReadAt(file, 0x24, 4)[2] & 0xFF) == 0x92) system = SystemId.Ps2;
         }
         // Homebrew often shares a placeholder serial, so tell those apart by content.
         bool retail = serial.Length == 9 && serial[0] is 'U' or 'N' && serial != "UCJS10041";
@@ -181,7 +187,7 @@ public static class RomIdentifier
         var start = new byte[(int)Math.Min(file.Length, 1 << 20)];
         file.Position = 0;
         file.ReadExactly(start);
-        return new RomIdentity(SystemId.Psp, MakeId(SystemId.Psp, [.. start, .. BitConverter.GetBytes(file.Length)]), serial.Length > 0 ? [serial] : [], info?.Title, info?.IconPng);
+        return new RomIdentity(system, MakeId(system, [.. start, .. BitConverter.GetBytes(file.Length)]), serial.Length > 0 ? [serial] : [], info?.Title, info?.IconPng);
     }
 
     internal static string MakeId(SystemId system, byte[] content) =>

@@ -1,0 +1,1721 @@
+diff --git a/3rdparty/feralinteractive/CMakeLists.txt b/3rdparty/feralinteractive/CMakeLists.txt
+index 0b1f6fc..40fee98 100644
+--- a/3rdparty/feralinteractive/CMakeLists.txt
++++ b/3rdparty/feralinteractive/CMakeLists.txt
+@@ -2,7 +2,7 @@
+ 
+ add_library(3rdparty_feralinteractive INTERFACE)
+ 
+-if (CMAKE_SYSTEM MATCHES "Linux")
++if (USE_GAMEMODE AND CMAKE_SYSTEM MATCHES "Linux")
+ 	target_include_directories(3rdparty_feralinteractive SYSTEM INTERFACE feralinteractive/lib)
+ 	target_compile_definitions(3rdparty_feralinteractive INTERFACE -DGAMEMODE_AVAILABLE)
+ 	target_link_libraries(3rdparty_feralinteractive INTERFACE feralinteractive)
+diff --git a/3rdparty/llvm/CMakeLists.txt b/3rdparty/llvm/CMakeLists.txt
+index 008af3e..1da28b9 100644
+--- a/3rdparty/llvm/CMakeLists.txt
++++ b/3rdparty/llvm/CMakeLists.txt
+@@ -84,8 +84,10 @@ if(WITH_LLVM)
+ 
+ 		# For Windows x86 (not Windows AArch64) only when BUILD_LLVM is enabled and
+ 		# for Linux x86 (not Linux AArch64) even if BUILD_LLVM is disabled (precompiled llvm used)
+-		if(LLVM_USE_INTEL_JITEVENTS OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND COMPILER_X86))
+-			list (APPEND LLVM_ADDITIONAL_LIBS IntelJITEvents)
++		if(LLVM_USE_INTEL_JITEVENTS OR MSVC OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND COMPILER_X86))
++			if(TARGET LLVMIntelJITEvents) # Ubuntu's LLVM is built without it
++				list (APPEND LLVM_ADDITIONAL_LIBS IntelJITEvents)
++			endif()
+ 		endif()
+ 
+ 		# For Linux even if BUILD_LLVM is disabled (precompiled llvm used)
+diff --git a/Utilities/File.cpp b/Utilities/File.cpp
+index 4e640e2..e90c9c2 100644
+--- a/Utilities/File.cpp
++++ b/Utilities/File.cpp
+@@ -2634,11 +2634,18 @@ const std::string& fs::get_resources_dir()
+ }
+ #endif
+ 
++std::string g_host_data_dir; // RichEMU: everything is kept here
++
+ const std::string& fs::get_config_dir([[maybe_unused]] bool get_config_subdirectory)
+ {
+ #ifdef ANDROID
+ 	return g_android_config_dir;
+ #else
++	if (!g_host_data_dir.empty())
++	{
++		return g_host_data_dir;
++	}
++
+ 	// Use magic static
+ 	static const std::string s_dir = []
+ 	{
+@@ -2737,6 +2744,11 @@ const std::string& fs::get_cache_dir()
+ #ifdef ANDROID
+ 	return g_android_cache_dir;
+ #else
++	if (!g_host_data_dir.empty())
++	{
++		return g_host_data_dir;
++	}
++
+ 	static const std::string s_dir = []
+ 	{
+ 		std::string dir;
+diff --git a/Utilities/JIT.h b/Utilities/JIT.h
+index cb80f97..349f9bb 100644
+--- a/Utilities/JIT.h
++++ b/Utilities/JIT.h
+@@ -609,4 +609,14 @@ public:
+ 
+ const char *fallback_cpu_detection();
+ 
++// LLVM 21 changed the type of this setting
++template <typename Module>
++void set_llvm_triple(Module& _module, const std::string& triple)
++{
++	if constexpr (requires { _module.setTargetTriple(triple); })
++		_module.setTargetTriple(triple);
++	else
++		_module.setTargetTriple(std::decay_t<decltype(_module.getTargetTriple())>(triple));
++}
++
+ #endif // LLVM_AVAILABLE
+diff --git a/Utilities/JITLLVM.cpp b/Utilities/JITLLVM.cpp
+index 790032a..0d72268 100644
+--- a/Utilities/JITLLVM.cpp
++++ b/Utilities/JITLLVM.cpp
+@@ -732,7 +732,7 @@ jit_compiler::jit_compiler(const std::unordered_map<std::string, u64>& _link, st
+ 	std::string result;
+ 
+ 	auto null_mod = std::make_unique<llvm::Module> ("null_", *m_context);
+-	null_mod->setTargetTriple(llvm::Triple(jit_compiler::triple1()));
++	set_llvm_triple(*null_mod, jit_compiler::triple1());
+ 
+ 	std::unique_ptr<llvm::RTDyldMemoryManager> mem;
+ 
+@@ -746,7 +746,7 @@ jit_compiler::jit_compiler(const std::unordered_map<std::string, u64>& _link, st
+ 		else
+ 		{
+ 			mem = std::make_unique<MemoryManager2>(std::move(symbols_cement));
+-			null_mod->setTargetTriple(llvm::Triple(jit_compiler::triple2()));
++			set_llvm_triple(*null_mod, jit_compiler::triple2());
+ 		}
+ 	}
+ 	else
+diff --git a/Utilities/Thread.cpp b/Utilities/Thread.cpp
+index 8f79b7c..a5f298d 100644
+--- a/Utilities/Thread.cpp
++++ b/Utilities/Thread.cpp
+@@ -2551,8 +2551,17 @@ const bool s_exception_handler_set = []() -> bool
+ 
+ #else
+ 
+-static void signal_handler(int /*sig*/, siginfo_t* info, void* uct) noexcept
++static struct ::sigaction s_host_sigsegv{};
++
++static void signal_handler(int sig, siginfo_t* info, void* uct) noexcept
+ {
++	if (!thread_ctrl::get_current() && (s_host_sigsegv.sa_flags & SA_SIGINFO) && s_host_sigsegv.sa_sigaction)
++	{
++		// One of the host program's threads
++		s_host_sigsegv.sa_sigaction(sig, info, uct);
++		return;
++	}
++
+ 	ucontext_t* context = static_cast<ucontext_t*>(uct);
+ 
+ #if defined(ARCH_X64)
+@@ -2721,7 +2730,7 @@ const bool s_exception_handler_set = []() -> bool
+ 	sigemptyset(&sa.sa_mask);
+ 	sa.sa_sigaction = signal_handler;
+ 
+-	if (::sigaction(SIGSEGV, &sa, NULL) == -1)
++	if (::sigaction(SIGSEGV, &sa, &s_host_sigsegv) == -1)
+ 	{
+ 		std::fprintf(stderr, "sigaction(SIGSEGV) failed (%d).\n", errno);
+ 		std::abort();
+@@ -2786,7 +2795,7 @@ void thread_base::start()
+ 	});
+ 
+ #ifdef _WIN32
+-	m_thread = ::_beginthreadex(nullptr, 0, entry_point, this, CREATE_SUSPENDED, nullptr);
++	m_thread = ::_beginthreadex(nullptr, 0x800000, entry_point, this, CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+ 	ensure(m_thread);
+ 	ensure(::ResumeThread(reinterpret_cast<HANDLE>(+m_thread)) != static_cast<DWORD>(-1));
+ #elif defined(__APPLE__)
+diff --git a/buildfiles/cmake/FindZLIB.cmake b/buildfiles/cmake/FindZLIB.cmake
+index ef511d3..9667c3a 100644
+--- a/buildfiles/cmake/FindZLIB.cmake
++++ b/buildfiles/cmake/FindZLIB.cmake
+@@ -1,24 +1,33 @@
+-if(USE_SYSTEM_ZLIB)
+-    list(REMOVE_ITEM CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
+-    find_package(ZLIB)
+-    list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
+-else()
+-    if(NOT TARGET ZLIB::ZLIB)
+-        add_library(ZLIB::ZLIB STATIC IMPORTED GLOBAL)
+-        if(MSVC)
+-            # On MSVC, zlib builds as zs.lib (Release) / zsd.lib (Debug) in per-config subdirectories
+-            set_target_properties(ZLIB::ZLIB PROPERTIES
+-                IMPORTED_LOCATION_RELEASE         "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/Release/zs.lib"
+-                IMPORTED_LOCATION_DEBUG           "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/Debug/zsd.lib"
+-                IMPORTED_LOCATION_RELWITHDEBINFO  "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/RelWithDebInfo/zs.lib"
+-                IMPORTED_LOCATION_MINSIZEREL      "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/MinSizeRel/zs.lib")
+-        else()
+-            # On non-MSVC, zlib OUTPUT_NAME is "z" → libz.a
+-            set_target_properties(ZLIB::ZLIB PROPERTIES
+-                IMPORTED_LOCATION "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/libz.a")
+-        endif()
+-        set_target_properties(ZLIB::ZLIB PROPERTIES
+-            INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/3rdparty/zlib/zlib;${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib")
+-    endif()
+-    set(ZLIB_FOUND TRUE)
+-endif()
++if(USE_SYSTEM_ZLIB)
++    list(REMOVE_ITEM CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
++    find_package(ZLIB)
++    list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
++else()
++    if(NOT TARGET ZLIB::ZLIB)
++        if(NOT CMAKE_CONFIGURATION_TYPES)
++            # Ninja has one folder for its one configuration, and wants to know who makes the file
++            add_library(ZLIB::ZLIB INTERFACE IMPORTED GLOBAL)
++            target_link_libraries(ZLIB::ZLIB INTERFACE zlibstatic)
++        else()
++            add_library(ZLIB::ZLIB STATIC IMPORTED GLOBAL)
++        endif()
++        if(NOT CMAKE_CONFIGURATION_TYPES)
++        elseif(MSVC)
++            # On MSVC, zlib builds as zs.lib (Release) / zsd.lib (Debug) in per-config subdirectories
++            set_target_properties(ZLIB::ZLIB PROPERTIES
++                IMPORTED_LOCATION_RELEASE         "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/Release/zs.lib"
++                IMPORTED_LOCATION_DEBUG           "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/Debug/zsd.lib"
++                IMPORTED_LOCATION_RELWITHDEBINFO  "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/RelWithDebInfo/zs.lib"
++                IMPORTED_LOCATION_MINSIZEREL      "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/MinSizeRel/zs.lib")
++        else()
++            # On non-MSVC, zlib OUTPUT_NAME is "z" → libz.a
++            set_target_properties(ZLIB::ZLIB PROPERTIES
++                IMPORTED_LOCATION "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/libz.a")
++        endif()
++        set_target_properties(ZLIB::ZLIB PROPERTIES
++            INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/3rdparty/zlib/zlib;${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib")
++    endif()
++    set(ZLIB_FOUND TRUE)
++    # libpng runs the compiler by itself, with these folders
++    set(ZLIB_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/3rdparty/zlib/zlib;${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib")
++endif()
+diff --git a/rpcs3/CMakeLists.txt b/rpcs3/CMakeLists.txt
+index b3d25be..0932652 100644
+--- a/rpcs3/CMakeLists.txt
++++ b/rpcs3/CMakeLists.txt
+@@ -23,7 +23,7 @@ if(UNIX AND NOT APPLE AND NOT ANDROID)
+     endif()
+ endif()
+ 
+-if (NOT ANDROID)
++if (NOT ANDROID AND NOT RICHEMU_NATIVE_DIR)
+     # Qt
+     # finds Qt libraries and setups custom commands for MOC and UIC
+     # Must be done here because generated MOC and UIC targets cant
+@@ -34,6 +34,12 @@ endif()
+ # subdirectories
+ add_subdirectory(Emu)
+ 
++if (RICHEMU_NATIVE_DIR)
++    gen_git_version(${CMAKE_CURRENT_SOURCE_DIR})
++    include(${RICHEMU_NATIVE_DIR}/rpcs3/engine.cmake)
++    return()
++endif()
++
+ if (NOT ANDROID)
+     add_subdirectory(rpcs3qt)
+ endif()
+diff --git a/rpcs3/Emu/CPU/CPUTranslator.cpp b/rpcs3/Emu/CPU/CPUTranslator.cpp
+index 354ecef..a736850 100644
+--- a/rpcs3/Emu/CPU/CPUTranslator.cpp
++++ b/rpcs3/Emu/CPU/CPUTranslator.cpp
+@@ -260,7 +260,7 @@ llvm::Value* cpu_translator::bitcast(llvm::Value* val, llvm::Type* type, std::so
+ 	}
+ 
+ 	// Skip use iteration for values that don't have use lists
+-	if (source_val->hasUseList())
++	if (llvm_has_use_list(source_val))
+ 	{
+ 		for (llvm::Value* it_val : source_val->uses())
+ 		{
+@@ -285,7 +285,7 @@ llvm::Value* cpu_translator::bitcast(llvm::Value* val, llvm::Type* type, std::so
+ 				}
+ 
+ 				// Check if bci has use list before accessing use_begin()
+-				if (!bci->hasUseList())
++				if (!llvm_has_use_list(bci))
+ 				{
+ 					break;
+ 				}
+@@ -601,7 +601,7 @@ void cpu_translator::erase_stores(llvm::ArrayRef<llvm::Value*> args)
+ 	for (auto v : args)
+ 	{
+ 		// Skip use iteration for values that don't have use lists
+-		if (!v->hasUseList())
++		if (!llvm_has_use_list(v))
+ 			continue;
+ 
+ 		for (llvm::Value* i : v->uses())
+@@ -612,7 +612,7 @@ void cpu_translator::erase_stores(llvm::ArrayRef<llvm::Value*> args)
+ 			while (i && (bci = llvm::dyn_cast<llvm::CastInst>(i)) && bci->getOpcode() == llvm::Instruction::BitCast)
+ 			{
+ 				// Check if bci has use list before accessing use_begin()
+-				if (!bci->hasUseList())
++				if (!llvm_has_use_list(bci))
+ 					break;
+ 
+ 				i = *bci->use_begin();
+diff --git a/rpcs3/Emu/CPU/CPUTranslator.h b/rpcs3/Emu/CPU/CPUTranslator.h
+index 9702420..03ff82f 100644
+--- a/rpcs3/Emu/CPU/CPUTranslator.h
++++ b/rpcs3/Emu/CPU/CPUTranslator.h
+@@ -32,7 +32,9 @@
+ #include "llvm/IR/Module.h"
+ #include "llvm/Target/TargetMachine.h"
+ #include "llvm/Support/KnownBits.h"
++#if LLVM_VERSION_MAJOR >= 21
+ #include "llvm/Support/KnownFPClass.h"
++#endif
+ #include "llvm/Analysis/SimplifyQuery.h"
+ #include "llvm/Analysis/ConstantFolding.h"
+ #include "llvm/Analysis/ValueTracking.h"
+@@ -62,6 +64,16 @@
+ // Helper function
+ llvm::Value* peek_through_bitcasts(llvm::Value*);
+ 
++// LLVM 21 and newer don't keep track of who uses a constant
++inline bool llvm_has_use_list(const llvm::Value* v)
++{
++#if LLVM_VERSION_MAJOR >= 21
++	return v->hasUseList();
++#else
++	return v != nullptr;
++#endif
++}
++
+ inline bool llvm_has_terminator(const llvm::BasicBlock* bb)
+ {
+ #if LLVM_VERSION_MAJOR >= 23
+@@ -4383,7 +4395,11 @@ template <typename T1, typename T2, typename T3>
+ 		static_assert(depth <= llvm::MaxAnalysisRecursionDepth, "Depth parameter can only decrease search. Default is max.");
+ 
+ 		const llvm::SimplifyQuery SQ(m_module->getDataLayout());
++#if LLVM_VERSION_MAJOR >= 21
+ 		return llvm::computeKnownFPClass(a.eval(m_ir), interested_classes, SQ, llvm::MaxAnalysisRecursionDepth - depth);
++#else
++		return llvm::computeKnownFPClass(a.eval(m_ir), interested_classes, llvm::MaxAnalysisRecursionDepth - depth, SQ);
++#endif
+ 	}
+ 
+ private:
+diff --git a/rpcs3/Emu/Cell/Modules/cellDmuxPamf.cpp b/rpcs3/Emu/Cell/Modules/cellDmuxPamf.cpp
+index d4862eb..69c3ef7 100644
+--- a/rpcs3/Emu/Cell/Modules/cellDmuxPamf.cpp
++++ b/rpcs3/Emu/Cell/Modules/cellDmuxPamf.cpp
+@@ -232,7 +232,7 @@ bool dmux_pamf_base::elementary_stream::process_pes_packet_data()
+ 		case state::pushing_au_queue:
+ 			if (!au_chunk.data.empty() || !au_chunk.cached_data.empty())
+ 			{
+-				if (!au_queue.push(au_chunk, std::bind_front(&dmux_pamf_base::on_fatal_error, &ctx)))
++				if (!au_queue.push(au_chunk, [this] { ctx.on_fatal_error(); }))
+ 				{
+ 					ctx.on_au_queue_full();
+ 					return false;
+diff --git a/rpcs3/Emu/Cell/Modules/sys_mmapper_.cpp b/rpcs3/Emu/Cell/Modules/sys_mmapper_.cpp
+index 4ffcd6a..b8d278f 100644
+--- a/rpcs3/Emu/Cell/Modules/sys_mmapper_.cpp
++++ b/rpcs3/Emu/Cell/Modules/sys_mmapper_.cpp
+@@ -22,7 +22,14 @@ error_code sys_mmapper_get_shared_memory_area(ppu_thread& ppu, u64 flags, vm::pt
+ {
+ 	if (const u32 entry = ppu_get_exported_func_addr(0xb5d5f64e, "sysPrxForUser"))
+ 	{
+-		return vm::ptr<error_code(u64, vm::ptr<u32>)>{vm::cast(entry)}(ppu, flags, address);
++		// Without the firmware the entry does nothing, and the code below has to do it
++		*address = 0;
++		const error_code result = vm::ptr<error_code(u64, vm::ptr<u32>)>{vm::cast(entry)}(ppu, flags, address);
++
++		if (result || *address)
++		{
++			return result;
++		}
+ 	}
+ 
+ 	ppu.state += cpu_flag::wait;
+diff --git a/rpcs3/Emu/Cell/PPUThread.cpp b/rpcs3/Emu/Cell/PPUThread.cpp
+index f9f236e..7ed690d 100644
+--- a/rpcs3/Emu/Cell/PPUThread.cpp
++++ b/rpcs3/Emu/Cell/PPUThread.cpp
+@@ -6268,7 +6268,7 @@ static void ppu_initialize2(jit_compiler& jit, const ppu_module<lv2_obj>& module
+ 	std::unique_ptr<Module> _module = std::make_unique<Module>(obj_name, jit.get_context());
+ 
+ 	// Initialize target
+-	_module->setTargetTriple(Triple(jit_compiler::triple1()));
++	set_llvm_triple(*_module, jit_compiler::triple1());
+ 	_module->setDataLayout(jit.get_engine().getTargetMachine()->createDataLayout());
+ 
+ 	// Initialize translator
+diff --git a/rpcs3/Emu/Cell/SPULLVMRecompiler.cpp b/rpcs3/Emu/Cell/SPULLVMRecompiler.cpp
+index 42e3f26..e7cbc1b 100644
+--- a/rpcs3/Emu/Cell/SPULLVMRecompiler.cpp
++++ b/rpcs3/Emu/Cell/SPULLVMRecompiler.cpp
+@@ -1854,7 +1854,7 @@ public:
+ 
+ 		// Create LLVM module
+ 		std::unique_ptr<Module> _module = std::make_unique<Module>(m_hash + object_suffix, m_context);
+-		_module->setTargetTriple(Triple(jit_compiler::triple2()));
++		set_llvm_triple(*_module, jit_compiler::triple2());
+ 		_module->setDataLayout(m_jit.get_engine().getTargetMachine()->createDataLayout());
+ 		m_module = _module.get();
+ 
+@@ -4437,7 +4437,7 @@ public:
+ 
+ 		// Create LLVM module
+ 		std::unique_ptr<Module> _module = std::make_unique<Module>("spu_interpreter.obj", m_context);
+-		_module->setTargetTriple(Triple(jit_compiler::triple2()));
++		set_llvm_triple(*_module, jit_compiler::triple2());
+ 		_module->setDataLayout(m_jit.get_engine().getTargetMachine()->createDataLayout());
+ 		m_module = _module.get();
+ 
+diff --git a/rpcs3/Emu/RSX/VK/VKGSRender.cpp b/rpcs3/Emu/RSX/VK/VKGSRender.cpp
+index 2f4183d..0b40d4a 100644
+--- a/rpcs3/Emu/RSX/VK/VKGSRender.cpp
++++ b/rpcs3/Emu/RSX/VK/VKGSRender.cpp
+@@ -440,7 +440,7 @@ VKGSRender::VKGSRender(rsx::context* ctx, rsx::display_output* output) noexcept
+ 		using T = std::decay_t<decltype(p)>;
+ 		if constexpr (std::is_same_v<T, std::pair<Display*, Window>>)
+ 		{
+-			m_display_handle = p.first; XFlush(m_display_handle);
++			if ((m_display_handle = p.first)) XFlush(m_display_handle);
+ 		}
+ 	}, display);
+ #endif
+diff --git a/rpcs3/Emu/RSX/VK/VKPresent.cpp b/rpcs3/Emu/RSX/VK/VKPresent.cpp
+index 2841145..87eaa4b 100644
+--- a/rpcs3/Emu/RSX/VK/VKPresent.cpp
++++ b/rpcs3/Emu/RSX/VK/VKPresent.cpp
+@@ -157,6 +157,12 @@ void VKGSRender::present(vk::frame_context_t *ctx)
+ 	// Partial CS flush
+ 	ctx->swap_command_buffer->flush();
+ 
++	if (vk::g_host_picture)
++	{
++		// frame_context_cleanup hands the picture over once it is finished
++		return;
++	}
++
+ 	if (!swapchain_unavailable)
+ 	{
+ 		switch (VkResult error = m_swapchain->present(ctx->present_wait_semaphore, ctx->present_image))
+@@ -263,6 +269,16 @@ void VKGSRender::frame_context_cleanup(vk::frame_context_t *ctx)
+ 		swapchain_unavailable = true;
+ 	}
+ 
++	if (vk::g_host_picture && ctx->present_image != umax)
++	{
++		if (frame_finished)
++		{
++			m_swapchain->present(VK_NULL_HANDLE, ctx->present_image);
++		}
++
++		ctx->present_image = -1;
++	}
++
+ #ifdef HAVE_OPENXR
+ 	// The GPU finished the copy for the headset, so the OpenXR handler can use it now
+ 	m_openxr_share.on_frame_finished(std::exchange(ctx->openxr_frame, {}), frame_finished);
+diff --git a/rpcs3/Emu/RSX/VK/vkutils/instance.cpp b/rpcs3/Emu/RSX/VK/vkutils/instance.cpp
+index 531a0dc..69a1c6c 100644
+--- a/rpcs3/Emu/RSX/VK/vkutils/instance.cpp
++++ b/rpcs3/Emu/RSX/VK/vkutils/instance.cpp
+@@ -296,6 +296,32 @@ namespace vk
+ 
+ 	swapchain_base* instance::create_swapchain(display_handle_t window_handle, vk::physical_device& dev)
+ 	{
++		if (g_host_picture)
++		{
++			// RichEMU has no window. Pictures are copied to memory and handed over.
++			for (u32 i = 0; i < dev.get_queue_count(); ++i)
++			{
++				constexpr u32 wanted = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
++				if ((dev.get_queue_properties(i).queueFlags & wanted) == wanted)
++				{
++					u32 transfer = -1;
++					for (u32 j = 0; j < dev.get_queue_count(); ++j)
++					{
++						constexpr u32 copying = VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
++						if (j != i && (dev.get_queue_properties(j).queueFlags & copying) == copying)
++						{
++							transfer = j;
++							break;
++						}
++					}
++					return new swapchain_host(dev, -1, i, transfer);
++				}
++			}
++
++			rsx_log.fatal("Failed to find a suitable graphics queue");
++			return nullptr;
++		}
++
+ 		WSI_config surface_config
+ 		{
+ 			.supports_automatic_wm_reports = true
+diff --git a/rpcs3/Emu/RSX/VK/vkutils/swapchain.cpp b/rpcs3/Emu/RSX/VK/vkutils/swapchain.cpp
+index 2fd2dc0..3997d74 100644
+--- a/rpcs3/Emu/RSX/VK/vkutils/swapchain.cpp
++++ b/rpcs3/Emu/RSX/VK/vkutils/swapchain.cpp
+@@ -1,360 +1,362 @@
+-#include "stdafx.h"
+-#include "swapchain.h"
+-#include "Emu/system_config.h"
+-
+-namespace vk
+-{
+-	// Swapchain image RPCS3
+-	swapchain_image_RPCS3::swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height)
+-		:image(dev, memory_map.device_local, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_TYPE_2D, VK_FORMAT_B8G8R8A8_UNORM, width, height, 1, 1, 1,
+-			VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL,
+-			VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, VMM_ALLOCATION_POOL_SWAPCHAIN)
+-	{
+-		m_width = width;
+-		m_height = height;
+-		current_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+-
+-		m_dma_buffer = std::make_unique<buffer>(dev, m_width * m_height * 4, memory_map.host_visible_coherent,
+-			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0, VMM_ALLOCATION_POOL_SWAPCHAIN);
+-	}
+-
+-	void swapchain_image_RPCS3::do_dma_transfer(command_buffer& cmd)
+-	{
+-		VkBufferImageCopy copyRegion = {};
+-		copyRegion.bufferOffset = 0;
+-		copyRegion.bufferRowLength = m_width;
+-		copyRegion.bufferImageHeight = m_height;
+-		copyRegion.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+-		copyRegion.imageOffset = {};
+-		copyRegion.imageExtent = { m_width, m_height, 1 };
+-
+-		change_layout(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+-		vkCmdCopyImageToBuffer(cmd, value, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_dma_buffer->value, 1, &copyRegion);
+-		change_layout(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+-	}
+-
+-	u32 swapchain_image_RPCS3::get_required_memory_size() const
+-	{
+-		return m_width * m_height * 4;
+-	}
+-
+-	void* swapchain_image_RPCS3::get_pixels()
+-	{
+-		return m_dma_buffer->map(0, VK_WHOLE_SIZE);
+-	}
+-
+-	void swapchain_image_RPCS3::free_pixels()
+-	{
+-		m_dma_buffer->unmap();
+-	}
+-
+-	// swapchain BASE
+-	swapchain_base::swapchain_base(physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format)
+-	{
+-		dev.create(gpu, graphics_queue, present_queue, transfer_queue);
+-		m_surface_format = format;
+-	}
+-
+-	// NATIVE swapchain base
+-	VkResult native_swapchain_base::acquire_next_swapchain_image(VkSemaphore /*semaphore*/, u64 /*timeout*/, u32* result)
+-	{
+-		u32 index = 0;
+-		for (auto& p : swapchain_images)
+-		{
+-			if (!p.first)
+-			{
+-				p.first = true;
+-				*result = index;
+-				return VK_SUCCESS;
+-			}
+-
+-			++index;
+-		}
+-
+-		return VK_NOT_READY;
+-	}
+-
+-	void native_swapchain_base::init_swapchain_images(render_device& dev, u32 preferred_count)
+-	{
+-		swapchain_images.resize(preferred_count);
+-		for (auto& img : swapchain_images)
+-		{
+-			img.second = std::make_unique<swapchain_image_RPCS3>(dev, dev.get_memory_mapping(), m_width, m_height);
+-			img.first = false;
+-		}
+-	}
+-
+-	// WSI implementation
+-	void swapchain_WSI::init_swapchain_images(render_device& dev, u32 /*preferred_count*/)
+-	{
+-		u32 nb_swap_images = 0;
+-		_vkGetSwapchainImagesKHR(dev, m_vk_swapchain, &nb_swap_images, nullptr);
+-
+-		if (!nb_swap_images) fmt::throw_exception("Driver returned 0 images for swapchain");
+-
+-		std::vector<VkImage> vk_images;
+-		vk_images.resize(nb_swap_images);
+-		_vkGetSwapchainImagesKHR(dev, m_vk_swapchain, &nb_swap_images, vk_images.data());
+-
+-		swapchain_images.resize(nb_swap_images);
+-		for (u32 i = 0; i < nb_swap_images; ++i)
+-		{
+-			swapchain_images[i].value = vk_images[i];
+-		}
+-	}
+-
+-	swapchain_WSI::swapchain_WSI(vk::physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format, VkSurfaceKHR surface, VkColorSpaceKHR color_space, bool force_wm_reporting_off)
+-		: WSI_swapchain_base(gpu, present_queue, graphics_queue, transfer_queue, format)
+-	{
+-		_vkCreateSwapchainKHR = reinterpret_cast<PFN_vkCreateSwapchainKHR>(vkGetDeviceProcAddr(dev, "vkCreateSwapchainKHR"));
+-		_vkDestroySwapchainKHR = reinterpret_cast<PFN_vkDestroySwapchainKHR>(vkGetDeviceProcAddr(dev, "vkDestroySwapchainKHR"));
+-		_vkGetSwapchainImagesKHR = reinterpret_cast<PFN_vkGetSwapchainImagesKHR>(vkGetDeviceProcAddr(dev, "vkGetSwapchainImagesKHR"));
+-		_vkAcquireNextImageKHR = reinterpret_cast<PFN_vkAcquireNextImageKHR>(vkGetDeviceProcAddr(dev, "vkAcquireNextImageKHR"));
+-		_vkQueuePresentKHR = reinterpret_cast<PFN_vkQueuePresentKHR>(vkGetDeviceProcAddr(dev, "vkQueuePresentKHR"));
+-
+-		m_surface = surface;
+-		m_color_space = color_space;
+-
+-		if (!force_wm_reporting_off)
+-		{
+-			switch (gpu.get_driver_vendor())
+-			{
+-			case driver_vendor::AMD:
+-			case driver_vendor::INTEL:
+-			case driver_vendor::RADV:
+-			case driver_vendor::MVK:
+-				break;
+-			case driver_vendor::ANV:
+-			case driver_vendor::NVIDIA:
+-				m_wm_reports_flag = true;
+-				break;
+-			default:
+-				break;
+-			}
+-		}
+-	}
+-
+-	void swapchain_WSI::destroy(bool)
+-	{
+-		if (VkDevice pdev = dev)
+-		{
+-			if (m_vk_swapchain)
+-			{
+-				_vkDestroySwapchainKHR(pdev, m_vk_swapchain, nullptr);
+-			}
+-
+-			dev.destroy();
+-		}
+-	}
+-
+-	std::pair<VkSurfaceCapabilitiesKHR, bool> swapchain_WSI::init_surface_capabilities()
+-	{
+-#ifdef _WIN32
+-		if (g_cfg.video.vk.exclusive_fullscreen_mode != vk_exclusive_fs_mode::unspecified && dev.get_surface_capabilities_2_support())
+-		{
+-			HMONITOR hmonitor = MonitorFromWindow(window_handle, MONITOR_DEFAULTTOPRIMARY);
+-			if (hmonitor)
+-			{
+-				VkSurfaceCapabilities2KHR pSurfaceCapabilities = {};
+-				pSurfaceCapabilities.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR;
+-
+-				VkPhysicalDeviceSurfaceInfo2KHR pSurfaceInfo = {};
+-				pSurfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
+-				pSurfaceInfo.surface = m_surface;
+-
+-				VkSurfaceCapabilitiesFullScreenExclusiveEXT full_screen_exclusive_capabilities = {};
+-				VkSurfaceFullScreenExclusiveWin32InfoEXT full_screen_exclusive_win32_info = {};
+-				full_screen_exclusive_capabilities.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_FULL_SCREEN_EXCLUSIVE_EXT;
+-
+-				pSurfaceCapabilities.pNext = &full_screen_exclusive_capabilities;
+-
+-				full_screen_exclusive_win32_info.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_WIN32_INFO_EXT;
+-				full_screen_exclusive_win32_info.hmonitor = hmonitor;
+-
+-				pSurfaceInfo.pNext = &full_screen_exclusive_win32_info;
+-
+-				auto getPhysicalDeviceSurfaceCapabilities2KHR = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR>(
+-					vkGetInstanceProcAddr(dev.gpu(), "vkGetPhysicalDeviceSurfaceCapabilities2KHR")
+-					);
+-				ensure(getPhysicalDeviceSurfaceCapabilities2KHR);
+-				CHECK_RESULT(getPhysicalDeviceSurfaceCapabilities2KHR(dev.gpu(), &pSurfaceInfo, &pSurfaceCapabilities));
+-
+-				return { pSurfaceCapabilities.surfaceCapabilities, !!full_screen_exclusive_capabilities.fullScreenExclusiveSupported };
+-			}
+-			else
+-			{
+-				rsx_log.warning("Swapchain: failed to get monitor for the window");
+-			}
+-		}
+-#endif
+-		VkSurfaceCapabilitiesKHR surface_descriptors = {};
+-		CHECK_RESULT(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(dev.gpu(), m_surface, &surface_descriptors));
+-		return { surface_descriptors, false };
+-	}
+-
+-	bool swapchain_WSI::init()
+-	{
+-		if (dev.get_present_queue() == VK_NULL_HANDLE)
+-		{
+-			rsx_log.error("Cannot create WSI swapchain without a present queue");
+-			return false;
+-		}
+-
+-		VkSwapchainKHR old_swapchain = m_vk_swapchain;
+-		vk::physical_device& gpu = const_cast<vk::physical_device&>(dev.gpu());
+-
+-		auto [surface_descriptors, should_specify_exclusive_full_screen_mode] = init_surface_capabilities();
+-
+-		if (surface_descriptors.maxImageExtent.width < m_width ||
+-			surface_descriptors.maxImageExtent.height < m_height)
+-		{
+-			rsx_log.error("Swapchain: Swapchain creation failed because dimensions cannot fit. Max = %d, %d, Requested = %d, %d",
+-				surface_descriptors.maxImageExtent.width, surface_descriptors.maxImageExtent.height, m_width, m_height);
+-
+-			return false;
+-		}
+-
+-		if (surface_descriptors.currentExtent.width != umax)
+-		{
+-			if (surface_descriptors.currentExtent.width == 0 || surface_descriptors.currentExtent.height == 0)
+-			{
+-				rsx_log.warning("Swapchain: Current surface extent is a null region. Is the window minimized?");
+-				return false;
+-			}
+-
+-			m_width = surface_descriptors.currentExtent.width;
+-			m_height = surface_descriptors.currentExtent.height;
+-		}
+-
+-		u32 nb_available_modes = 0;
+-		CHECK_RESULT(vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, m_surface, &nb_available_modes, nullptr));
+-
+-		std::vector<VkPresentModeKHR> present_modes(nb_available_modes);
+-		CHECK_RESULT(vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, m_surface, &nb_available_modes, present_modes.data()));
+-
+-		VkPresentModeKHR swapchain_present_mode = VK_PRESENT_MODE_FIFO_KHR;
+-		std::vector<VkPresentModeKHR> preferred_modes;
+-
+-		switch (g_cfg.video.vsync)
+-		{
+-		case vsync_mode::off:
+-			preferred_modes = { VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_FIFO_RELAXED_KHR };
+-			break;
+-		case vsync_mode::adaptive:
+-			preferred_modes = { VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_FIFO_RELAXED_KHR };
+-			break;
+-		case vsync_mode::full:
+-		default:
+-			// FIFO is guaranteed to be supported, no need to go through a preference chain
+-			preferred_modes = {};
+-			break;
+-		}
+-
+-		bool mode_found = false;
+-		for (VkPresentModeKHR preferred_mode : preferred_modes)
+-		{
+-			//Search for this mode in supported modes
+-			for (VkPresentModeKHR mode : present_modes)
+-			{
+-				if (mode == preferred_mode)
+-				{
+-					swapchain_present_mode = mode;
+-					mode_found = true;
+-					break;
+-				}
+-			}
+-
+-			if (mode_found)
+-				break;
+-		}
+-
+-		rsx_log.notice("Swapchain: present mode %d in use.", static_cast<int>(swapchain_present_mode));
+-
+-		u32 nb_swap_images = surface_descriptors.minImageCount + 1;
+-		if (surface_descriptors.maxImageCount > 0)
+-		{
+-			//Try to negotiate for a triple buffer setup
+-			//In cases where the front-buffer isnt available for present, its better to have a spare surface
+-			nb_swap_images = std::max(surface_descriptors.minImageCount + 2u, 3u);
+-
+-			if (nb_swap_images > surface_descriptors.maxImageCount)
+-			{
+-				// Application must settle for fewer images than desired:
+-				nb_swap_images = surface_descriptors.maxImageCount;
+-			}
+-		}
+-
+-		VkSurfaceTransformFlagBitsKHR pre_transform = surface_descriptors.currentTransform;
+-		if (surface_descriptors.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+-			pre_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+-
+-		VkSwapchainCreateInfoKHR swap_info = {};
+-		swap_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+-		swap_info.surface = m_surface;
+-		swap_info.minImageCount = nb_swap_images;
+-		swap_info.imageFormat = m_surface_format;
+-		swap_info.imageColorSpace = m_color_space;
+-
+-		swap_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+-		swap_info.preTransform = pre_transform;
+-		swap_info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+-		swap_info.imageArrayLayers = 1;
+-		swap_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+-		swap_info.presentMode = swapchain_present_mode;
+-		swap_info.oldSwapchain = old_swapchain;
+-		swap_info.clipped = true;
+-
+-		swap_info.imageExtent.width = std::max(m_width, surface_descriptors.minImageExtent.width);
+-		swap_info.imageExtent.height = std::max(m_height, surface_descriptors.minImageExtent.height);
+-
+-#ifdef _WIN32
+-		VkSurfaceFullScreenExclusiveInfoEXT full_screen_exclusive_info = {};
+-		if (should_specify_exclusive_full_screen_mode)
+-		{
+-			vk_exclusive_fs_mode fs_mode = g_cfg.video.vk.exclusive_fullscreen_mode;
+-			ensure(fs_mode == vk_exclusive_fs_mode::enable || fs_mode == vk_exclusive_fs_mode::disable);
+-
+-			full_screen_exclusive_info.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT;
+-			full_screen_exclusive_info.fullScreenExclusive =
+-				fs_mode == vk_exclusive_fs_mode::enable ? VK_FULL_SCREEN_EXCLUSIVE_ALLOWED_EXT : VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
+-
+-			swap_info.pNext = &full_screen_exclusive_info;
+-		}
+-
+-		rsx_log.notice("Swapchain: requesting full screen exclusive mode %d.", static_cast<int>(full_screen_exclusive_info.fullScreenExclusive));
+-#endif
+-
+-		_vkCreateSwapchainKHR(dev, &swap_info, nullptr, &m_vk_swapchain);
+-
+-		if (old_swapchain)
+-		{
+-			if (!swapchain_images.empty())
+-			{
+-				swapchain_images.clear();
+-			}
+-
+-			_vkDestroySwapchainKHR(dev, old_swapchain, nullptr);
+-		}
+-
+-		init_swapchain_images(dev);
+-		return true;
+-	}
+-
+-	VkResult swapchain_WSI::present(VkSemaphore semaphore, u32 image)
+-	{
+-		VkPresentInfoKHR present = {};
+-		present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+-		present.pNext = nullptr;
+-		present.swapchainCount = 1;
+-		present.pSwapchains = &m_vk_swapchain;
+-		present.pImageIndices = &image;
+-
+-		if (semaphore != VK_NULL_HANDLE)
+-		{
+-			present.waitSemaphoreCount = 1;
+-			present.pWaitSemaphores = &semaphore;
+-		}
+-
+-		return _vkQueuePresentKHR(dev.get_present_queue(), &present);
+-	}
+-}
++#include "stdafx.h"
++#include "swapchain.h"
++#include "Emu/system_config.h"
++
++namespace vk
++{
++	void (*g_host_picture)(const u32* pixels, u32 width, u32 height) = nullptr;
++
++	// Swapchain image RPCS3
++	swapchain_image_RPCS3::swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height)
++		:image(dev, memory_map.device_local, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_TYPE_2D, VK_FORMAT_B8G8R8A8_UNORM, width, height, 1, 1, 1,
++			VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL,
++			VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, VMM_ALLOCATION_POOL_SWAPCHAIN)
++	{
++		m_width = width;
++		m_height = height;
++		current_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++
++		m_dma_buffer = std::make_unique<buffer>(dev, m_width * m_height * 4, memory_map.host_visible_coherent,
++			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0, VMM_ALLOCATION_POOL_SWAPCHAIN);
++	}
++
++	void swapchain_image_RPCS3::do_dma_transfer(command_buffer& cmd)
++	{
++		VkBufferImageCopy copyRegion = {};
++		copyRegion.bufferOffset = 0;
++		copyRegion.bufferRowLength = m_width;
++		copyRegion.bufferImageHeight = m_height;
++		copyRegion.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
++		copyRegion.imageOffset = {};
++		copyRegion.imageExtent = { m_width, m_height, 1 };
++
++		change_layout(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
++		vkCmdCopyImageToBuffer(cmd, value, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_dma_buffer->value, 1, &copyRegion);
++		change_layout(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
++	}
++
++	u32 swapchain_image_RPCS3::get_required_memory_size() const
++	{
++		return m_width * m_height * 4;
++	}
++
++	void* swapchain_image_RPCS3::get_pixels()
++	{
++		return m_dma_buffer->map(0, VK_WHOLE_SIZE);
++	}
++
++	void swapchain_image_RPCS3::free_pixels()
++	{
++		m_dma_buffer->unmap();
++	}
++
++	// swapchain BASE
++	swapchain_base::swapchain_base(physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format)
++	{
++		dev.create(gpu, graphics_queue, present_queue, transfer_queue);
++		m_surface_format = format;
++	}
++
++	// NATIVE swapchain base
++	VkResult native_swapchain_base::acquire_next_swapchain_image(VkSemaphore /*semaphore*/, u64 /*timeout*/, u32* result)
++	{
++		u32 index = 0;
++		for (auto& p : swapchain_images)
++		{
++			if (!p.first)
++			{
++				p.first = true;
++				*result = index;
++				return VK_SUCCESS;
++			}
++
++			++index;
++		}
++
++		return VK_NOT_READY;
++	}
++
++	void native_swapchain_base::init_swapchain_images(render_device& dev, u32 preferred_count)
++	{
++		swapchain_images.resize(preferred_count);
++		for (auto& img : swapchain_images)
++		{
++			img.second = std::make_unique<swapchain_image_RPCS3>(dev, dev.get_memory_mapping(), m_width, m_height);
++			img.first = false;
++		}
++	}
++
++	// WSI implementation
++	void swapchain_WSI::init_swapchain_images(render_device& dev, u32 /*preferred_count*/)
++	{
++		u32 nb_swap_images = 0;
++		_vkGetSwapchainImagesKHR(dev, m_vk_swapchain, &nb_swap_images, nullptr);
++
++		if (!nb_swap_images) fmt::throw_exception("Driver returned 0 images for swapchain");
++
++		std::vector<VkImage> vk_images;
++		vk_images.resize(nb_swap_images);
++		_vkGetSwapchainImagesKHR(dev, m_vk_swapchain, &nb_swap_images, vk_images.data());
++
++		swapchain_images.resize(nb_swap_images);
++		for (u32 i = 0; i < nb_swap_images; ++i)
++		{
++			swapchain_images[i].value = vk_images[i];
++		}
++	}
++
++	swapchain_WSI::swapchain_WSI(vk::physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format, VkSurfaceKHR surface, VkColorSpaceKHR color_space, bool force_wm_reporting_off)
++		: WSI_swapchain_base(gpu, present_queue, graphics_queue, transfer_queue, format)
++	{
++		_vkCreateSwapchainKHR = reinterpret_cast<PFN_vkCreateSwapchainKHR>(vkGetDeviceProcAddr(dev, "vkCreateSwapchainKHR"));
++		_vkDestroySwapchainKHR = reinterpret_cast<PFN_vkDestroySwapchainKHR>(vkGetDeviceProcAddr(dev, "vkDestroySwapchainKHR"));
++		_vkGetSwapchainImagesKHR = reinterpret_cast<PFN_vkGetSwapchainImagesKHR>(vkGetDeviceProcAddr(dev, "vkGetSwapchainImagesKHR"));
++		_vkAcquireNextImageKHR = reinterpret_cast<PFN_vkAcquireNextImageKHR>(vkGetDeviceProcAddr(dev, "vkAcquireNextImageKHR"));
++		_vkQueuePresentKHR = reinterpret_cast<PFN_vkQueuePresentKHR>(vkGetDeviceProcAddr(dev, "vkQueuePresentKHR"));
++
++		m_surface = surface;
++		m_color_space = color_space;
++
++		if (!force_wm_reporting_off)
++		{
++			switch (gpu.get_driver_vendor())
++			{
++			case driver_vendor::AMD:
++			case driver_vendor::INTEL:
++			case driver_vendor::RADV:
++			case driver_vendor::MVK:
++				break;
++			case driver_vendor::ANV:
++			case driver_vendor::NVIDIA:
++				m_wm_reports_flag = true;
++				break;
++			default:
++				break;
++			}
++		}
++	}
++
++	void swapchain_WSI::destroy(bool)
++	{
++		if (VkDevice pdev = dev)
++		{
++			if (m_vk_swapchain)
++			{
++				_vkDestroySwapchainKHR(pdev, m_vk_swapchain, nullptr);
++			}
++
++			dev.destroy();
++		}
++	}
++
++	std::pair<VkSurfaceCapabilitiesKHR, bool> swapchain_WSI::init_surface_capabilities()
++	{
++#ifdef _WIN32
++		if (g_cfg.video.vk.exclusive_fullscreen_mode != vk_exclusive_fs_mode::unspecified && dev.get_surface_capabilities_2_support())
++		{
++			HMONITOR hmonitor = MonitorFromWindow(window_handle, MONITOR_DEFAULTTOPRIMARY);
++			if (hmonitor)
++			{
++				VkSurfaceCapabilities2KHR pSurfaceCapabilities = {};
++				pSurfaceCapabilities.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR;
++
++				VkPhysicalDeviceSurfaceInfo2KHR pSurfaceInfo = {};
++				pSurfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
++				pSurfaceInfo.surface = m_surface;
++
++				VkSurfaceCapabilitiesFullScreenExclusiveEXT full_screen_exclusive_capabilities = {};
++				VkSurfaceFullScreenExclusiveWin32InfoEXT full_screen_exclusive_win32_info = {};
++				full_screen_exclusive_capabilities.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_FULL_SCREEN_EXCLUSIVE_EXT;
++
++				pSurfaceCapabilities.pNext = &full_screen_exclusive_capabilities;
++
++				full_screen_exclusive_win32_info.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_WIN32_INFO_EXT;
++				full_screen_exclusive_win32_info.hmonitor = hmonitor;
++
++				pSurfaceInfo.pNext = &full_screen_exclusive_win32_info;
++
++				auto getPhysicalDeviceSurfaceCapabilities2KHR = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR>(
++					vkGetInstanceProcAddr(dev.gpu(), "vkGetPhysicalDeviceSurfaceCapabilities2KHR")
++					);
++				ensure(getPhysicalDeviceSurfaceCapabilities2KHR);
++				CHECK_RESULT(getPhysicalDeviceSurfaceCapabilities2KHR(dev.gpu(), &pSurfaceInfo, &pSurfaceCapabilities));
++
++				return { pSurfaceCapabilities.surfaceCapabilities, !!full_screen_exclusive_capabilities.fullScreenExclusiveSupported };
++			}
++			else
++			{
++				rsx_log.warning("Swapchain: failed to get monitor for the window");
++			}
++		}
++#endif
++		VkSurfaceCapabilitiesKHR surface_descriptors = {};
++		CHECK_RESULT(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(dev.gpu(), m_surface, &surface_descriptors));
++		return { surface_descriptors, false };
++	}
++
++	bool swapchain_WSI::init()
++	{
++		if (dev.get_present_queue() == VK_NULL_HANDLE)
++		{
++			rsx_log.error("Cannot create WSI swapchain without a present queue");
++			return false;
++		}
++
++		VkSwapchainKHR old_swapchain = m_vk_swapchain;
++		vk::physical_device& gpu = const_cast<vk::physical_device&>(dev.gpu());
++
++		auto [surface_descriptors, should_specify_exclusive_full_screen_mode] = init_surface_capabilities();
++
++		if (surface_descriptors.maxImageExtent.width < m_width ||
++			surface_descriptors.maxImageExtent.height < m_height)
++		{
++			rsx_log.error("Swapchain: Swapchain creation failed because dimensions cannot fit. Max = %d, %d, Requested = %d, %d",
++				surface_descriptors.maxImageExtent.width, surface_descriptors.maxImageExtent.height, m_width, m_height);
++
++			return false;
++		}
++
++		if (surface_descriptors.currentExtent.width != umax)
++		{
++			if (surface_descriptors.currentExtent.width == 0 || surface_descriptors.currentExtent.height == 0)
++			{
++				rsx_log.warning("Swapchain: Current surface extent is a null region. Is the window minimized?");
++				return false;
++			}
++
++			m_width = surface_descriptors.currentExtent.width;
++			m_height = surface_descriptors.currentExtent.height;
++		}
++
++		u32 nb_available_modes = 0;
++		CHECK_RESULT(vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, m_surface, &nb_available_modes, nullptr));
++
++		std::vector<VkPresentModeKHR> present_modes(nb_available_modes);
++		CHECK_RESULT(vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, m_surface, &nb_available_modes, present_modes.data()));
++
++		VkPresentModeKHR swapchain_present_mode = VK_PRESENT_MODE_FIFO_KHR;
++		std::vector<VkPresentModeKHR> preferred_modes;
++
++		switch (g_cfg.video.vsync)
++		{
++		case vsync_mode::off:
++			preferred_modes = { VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_FIFO_RELAXED_KHR };
++			break;
++		case vsync_mode::adaptive:
++			preferred_modes = { VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_FIFO_RELAXED_KHR };
++			break;
++		case vsync_mode::full:
++		default:
++			// FIFO is guaranteed to be supported, no need to go through a preference chain
++			preferred_modes = {};
++			break;
++		}
++
++		bool mode_found = false;
++		for (VkPresentModeKHR preferred_mode : preferred_modes)
++		{
++			//Search for this mode in supported modes
++			for (VkPresentModeKHR mode : present_modes)
++			{
++				if (mode == preferred_mode)
++				{
++					swapchain_present_mode = mode;
++					mode_found = true;
++					break;
++				}
++			}
++
++			if (mode_found)
++				break;
++		}
++
++		rsx_log.notice("Swapchain: present mode %d in use.", static_cast<int>(swapchain_present_mode));
++
++		u32 nb_swap_images = surface_descriptors.minImageCount + 1;
++		if (surface_descriptors.maxImageCount > 0)
++		{
++			//Try to negotiate for a triple buffer setup
++			//In cases where the front-buffer isnt available for present, its better to have a spare surface
++			nb_swap_images = std::max(surface_descriptors.minImageCount + 2u, 3u);
++
++			if (nb_swap_images > surface_descriptors.maxImageCount)
++			{
++				// Application must settle for fewer images than desired:
++				nb_swap_images = surface_descriptors.maxImageCount;
++			}
++		}
++
++		VkSurfaceTransformFlagBitsKHR pre_transform = surface_descriptors.currentTransform;
++		if (surface_descriptors.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
++			pre_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
++
++		VkSwapchainCreateInfoKHR swap_info = {};
++		swap_info.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
++		swap_info.surface = m_surface;
++		swap_info.minImageCount = nb_swap_images;
++		swap_info.imageFormat = m_surface_format;
++		swap_info.imageColorSpace = m_color_space;
++
++		swap_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++		swap_info.preTransform = pre_transform;
++		swap_info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
++		swap_info.imageArrayLayers = 1;
++		swap_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
++		swap_info.presentMode = swapchain_present_mode;
++		swap_info.oldSwapchain = old_swapchain;
++		swap_info.clipped = true;
++
++		swap_info.imageExtent.width = std::max(m_width, surface_descriptors.minImageExtent.width);
++		swap_info.imageExtent.height = std::max(m_height, surface_descriptors.minImageExtent.height);
++
++#ifdef _WIN32
++		VkSurfaceFullScreenExclusiveInfoEXT full_screen_exclusive_info = {};
++		if (should_specify_exclusive_full_screen_mode)
++		{
++			vk_exclusive_fs_mode fs_mode = g_cfg.video.vk.exclusive_fullscreen_mode;
++			ensure(fs_mode == vk_exclusive_fs_mode::enable || fs_mode == vk_exclusive_fs_mode::disable);
++
++			full_screen_exclusive_info.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT;
++			full_screen_exclusive_info.fullScreenExclusive =
++				fs_mode == vk_exclusive_fs_mode::enable ? VK_FULL_SCREEN_EXCLUSIVE_ALLOWED_EXT : VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
++
++			swap_info.pNext = &full_screen_exclusive_info;
++		}
++
++		rsx_log.notice("Swapchain: requesting full screen exclusive mode %d.", static_cast<int>(full_screen_exclusive_info.fullScreenExclusive));
++#endif
++
++		_vkCreateSwapchainKHR(dev, &swap_info, nullptr, &m_vk_swapchain);
++
++		if (old_swapchain)
++		{
++			if (!swapchain_images.empty())
++			{
++				swapchain_images.clear();
++			}
++
++			_vkDestroySwapchainKHR(dev, old_swapchain, nullptr);
++		}
++
++		init_swapchain_images(dev);
++		return true;
++	}
++
++	VkResult swapchain_WSI::present(VkSemaphore semaphore, u32 image)
++	{
++		VkPresentInfoKHR present = {};
++		present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
++		present.pNext = nullptr;
++		present.swapchainCount = 1;
++		present.pSwapchains = &m_vk_swapchain;
++		present.pImageIndices = &image;
++
++		if (semaphore != VK_NULL_HANDLE)
++		{
++			present.waitSemaphoreCount = 1;
++			present.pWaitSemaphores = &semaphore;
++		}
++
++		return _vkQueuePresentKHR(dev.get_present_queue(), &present);
++	}
++}
+diff --git a/rpcs3/Emu/RSX/VK/vkutils/swapchain_core.h b/rpcs3/Emu/RSX/VK/vkutils/swapchain_core.h
+index aaf8426..ba73431 100644
+--- a/rpcs3/Emu/RSX/VK/vkutils/swapchain_core.h
++++ b/rpcs3/Emu/RSX/VK/vkutils/swapchain_core.h
+@@ -1,227 +1,263 @@
+-#pragma once
+-
+-#ifdef HAVE_X11
+-#include <X11/Xutil.h>
+-#endif
+-
+-#include "../../display.h"
+-#include "../VulkanAPI.h"
+-#include "image.h"
+-
+-#include <memory>
+-
+-namespace vk
+-{
+-	struct swapchain_image_WSI
+-	{
+-		VkImage value = VK_NULL_HANDLE;
+-	};
+-
+-	class swapchain_image_RPCS3 : public image
+-	{
+-		std::unique_ptr<buffer> m_dma_buffer;
+-		u32 m_width = 0;
+-		u32 m_height = 0;
+-
+-	public:
+-		swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height);
+-
+-		void do_dma_transfer(command_buffer& cmd);
+-
+-		u32 get_required_memory_size() const;
+-
+-		void* get_pixels();
+-
+-		void free_pixels();
+-	};
+-
+-	class swapchain_base
+-	{
+-	protected:
+-		render_device dev;
+-
+-		display_handle_t window_handle{};
+-		u32 m_width = 0;
+-		u32 m_height = 0;
+-		VkFormat m_surface_format = VK_FORMAT_B8G8R8A8_UNORM;
+-
+-		virtual void init_swapchain_images(render_device& dev, u32 count) = 0;
+-
+-	public:
+-		swapchain_base(physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format = VK_FORMAT_B8G8R8A8_UNORM);
+-
+-		virtual ~swapchain_base() = default;
+-
+-		virtual void create(display_handle_t& handle) = 0;
+-		virtual void destroy(bool full = true) = 0;
+-		virtual bool init() = 0;
+-
+-		virtual u32 get_swap_image_count() const = 0;
+-		virtual VkImage get_image(u32 index) = 0;
+-		virtual VkResult acquire_next_swapchain_image(VkSemaphore semaphore, u64 timeout, u32* result) = 0;
+-		virtual void end_frame(command_buffer& cmd, u32 index) = 0;
+-		virtual VkResult present(VkSemaphore semaphore, u32 index) = 0;
+-		virtual VkImageLayout get_optimal_present_layout() const = 0;
+-
+-		virtual bool supports_automatic_wm_reports() const
+-		{
+-			return false;
+-		}
+-
+-		bool init(u32 w, u32 h)
+-		{
+-			m_width = w;
+-			m_height = h;
+-			return init();
+-		}
+-
+-		const vk::render_device& get_device()
+-		{
+-			return dev;
+-		}
+-
+-		VkFormat get_surface_format() const
+-		{
+-			return m_surface_format;
+-		}
+-
+-		bool is_headless() const
+-		{
+-			return (dev.get_present_queue() == VK_NULL_HANDLE);
+-		}
+-	};
+-
+-	template<typename T>
+-	class abstract_swapchain_impl : public swapchain_base
+-	{
+-	protected:
+-		std::vector<T> swapchain_images;
+-
+-	public:
+-		abstract_swapchain_impl(physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format = VK_FORMAT_B8G8R8A8_UNORM)
+-			: swapchain_base(gpu, present_queue, graphics_queue, transfer_queue, format)
+-		{}
+-
+-		~abstract_swapchain_impl() override = default;
+-
+-		u32 get_swap_image_count() const override
+-		{
+-			return ::size32(swapchain_images);
+-		}
+-
+-		using swapchain_base::init;
+-	};
+-
+-	using WSI_swapchain_base = abstract_swapchain_impl<swapchain_image_WSI>;
+-
+-	class native_swapchain_base : public abstract_swapchain_impl<std::pair<bool, std::unique_ptr<swapchain_image_RPCS3>>>
+-	{
+-	public:
+-		using abstract_swapchain_impl::abstract_swapchain_impl;
+-
+-		VkResult acquire_next_swapchain_image(VkSemaphore semaphore, u64 timeout, u32* result) override;
+-
+-		// Clients must implement these methods to render without WSI support
+-		bool init() override
+-		{
+-			fmt::throw_exception("Native swapchain is not implemented yet!");
+-		}
+-
+-		void create(display_handle_t& /*window_handle*/) override
+-		{
+-			fmt::throw_exception("Native swapchain is not implemented yet!");
+-		}
+-
+-		void destroy(bool /*full*/ = true) override
+-		{
+-			fmt::throw_exception("Native swapchain is not implemented yet!");
+-		}
+-
+-		VkResult present(VkSemaphore /*semaphore*/, u32 /*index*/) override
+-		{
+-			fmt::throw_exception("Native swapchain is not implemented yet!");
+-		}
+-
+-		// Generic accessors
+-		void end_frame(command_buffer& cmd, u32 index) override
+-		{
+-			swapchain_images[index].second->do_dma_transfer(cmd);
+-		}
+-
+-		VkImage get_image(u32 index) override
+-		{
+-			return swapchain_images[index].second->value;
+-		}
+-
+-		VkImageLayout get_optimal_present_layout() const override
+-		{
+-			return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+-		}
+-
+-	protected:
+-		void init_swapchain_images(render_device& dev, u32 preferred_count) override;
+-	};
+-
+-	class swapchain_WSI : public WSI_swapchain_base
+-	{
+-		VkSurfaceKHR m_surface = VK_NULL_HANDLE;
+-		VkColorSpaceKHR m_color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+-		VkSwapchainKHR m_vk_swapchain = nullptr;
+-
+-		PFN_vkCreateSwapchainKHR _vkCreateSwapchainKHR = nullptr;
+-		PFN_vkDestroySwapchainKHR _vkDestroySwapchainKHR = nullptr;
+-		PFN_vkGetSwapchainImagesKHR _vkGetSwapchainImagesKHR = nullptr;
+-		PFN_vkAcquireNextImageKHR _vkAcquireNextImageKHR = nullptr;
+-		PFN_vkQueuePresentKHR _vkQueuePresentKHR = nullptr;
+-
+-		bool m_wm_reports_flag = false;
+-
+-	protected:
+-		void init_swapchain_images(render_device& dev, u32 preferred_count = 0) override;
+-
+-	public:
+-		swapchain_WSI(vk::physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format, VkSurfaceKHR surface, VkColorSpaceKHR color_space, bool force_wm_reporting_off);
+-
+-		~swapchain_WSI() override = default;
+-
+-		void create(display_handle_t&) override
+-		{}
+-
+-		void destroy(bool = true) override;
+-
+-		std::pair<VkSurfaceCapabilitiesKHR, bool> init_surface_capabilities();
+-
+-		using WSI_swapchain_base::init;
+-		bool init() override;
+-
+-		bool supports_automatic_wm_reports() const override
+-		{
+-			return m_wm_reports_flag;
+-		}
+-
+-		VkResult acquire_next_swapchain_image(VkSemaphore semaphore, u64 timeout, u32* result) override
+-		{
+-			return vkAcquireNextImageKHR(dev, m_vk_swapchain, timeout, semaphore, VK_NULL_HANDLE, result);
+-		}
+-
+-		void end_frame(command_buffer& /*cmd*/, u32 /*index*/) override
+-		{}
+-
+-		VkResult present(VkSemaphore semaphore, u32 image) override;
+-
+-		VkImage get_image(u32 index) override
+-		{
+-			return swapchain_images[index].value;
+-		}
+-
+-		VkImageLayout get_optimal_present_layout() const override
+-		{
+-			return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+-		}
+-	};
+-
+-	struct WSI_config
+-	{
+-		bool supports_automatic_wm_reports = true;
+-	};
+-}
++#pragma once
++
++#ifdef HAVE_X11
++#include <X11/Xutil.h>
++#endif
++
++#include "../../display.h"
++#include "../VulkanAPI.h"
++#include "image.h"
++
++#include <memory>
++
++namespace vk
++{
++	struct swapchain_image_WSI
++	{
++		VkImage value = VK_NULL_HANDLE;
++	};
++
++	class swapchain_image_RPCS3 : public image
++	{
++		std::unique_ptr<buffer> m_dma_buffer;
++		u32 m_width = 0;
++		u32 m_height = 0;
++
++	public:
++		swapchain_image_RPCS3(render_device& dev, const memory_type_mapping& memory_map, u32 width, u32 height);
++
++		void do_dma_transfer(command_buffer& cmd);
++
++		u32 get_required_memory_size() const;
++
++		void* get_pixels();
++
++		void free_pixels();
++	};
++
++	class swapchain_base
++	{
++	protected:
++		render_device dev;
++
++		display_handle_t window_handle{};
++		u32 m_width = 0;
++		u32 m_height = 0;
++		VkFormat m_surface_format = VK_FORMAT_B8G8R8A8_UNORM;
++
++		virtual void init_swapchain_images(render_device& dev, u32 count) = 0;
++
++	public:
++		swapchain_base(physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format = VK_FORMAT_B8G8R8A8_UNORM);
++
++		virtual ~swapchain_base() = default;
++
++		virtual void create(display_handle_t& handle) = 0;
++		virtual void destroy(bool full = true) = 0;
++		virtual bool init() = 0;
++
++		virtual u32 get_swap_image_count() const = 0;
++		virtual VkImage get_image(u32 index) = 0;
++		virtual VkResult acquire_next_swapchain_image(VkSemaphore semaphore, u64 timeout, u32* result) = 0;
++		virtual void end_frame(command_buffer& cmd, u32 index) = 0;
++		virtual VkResult present(VkSemaphore semaphore, u32 index) = 0;
++		virtual VkImageLayout get_optimal_present_layout() const = 0;
++
++		virtual bool supports_automatic_wm_reports() const
++		{
++			return false;
++		}
++
++		bool init(u32 w, u32 h)
++		{
++			m_width = w;
++			m_height = h;
++			return init();
++		}
++
++		const vk::render_device& get_device()
++		{
++			return dev;
++		}
++
++		VkFormat get_surface_format() const
++		{
++			return m_surface_format;
++		}
++
++		bool is_headless() const
++		{
++			return (dev.get_present_queue() == VK_NULL_HANDLE);
++		}
++	};
++
++	template<typename T>
++	class abstract_swapchain_impl : public swapchain_base
++	{
++	protected:
++		std::vector<T> swapchain_images;
++
++	public:
++		abstract_swapchain_impl(physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format = VK_FORMAT_B8G8R8A8_UNORM)
++			: swapchain_base(gpu, present_queue, graphics_queue, transfer_queue, format)
++		{}
++
++		~abstract_swapchain_impl() override = default;
++
++		u32 get_swap_image_count() const override
++		{
++			return ::size32(swapchain_images);
++		}
++
++		using swapchain_base::init;
++	};
++
++	using WSI_swapchain_base = abstract_swapchain_impl<swapchain_image_WSI>;
++
++	class native_swapchain_base : public abstract_swapchain_impl<std::pair<bool, std::unique_ptr<swapchain_image_RPCS3>>>
++	{
++	public:
++		using abstract_swapchain_impl::abstract_swapchain_impl;
++
++		VkResult acquire_next_swapchain_image(VkSemaphore semaphore, u64 timeout, u32* result) override;
++
++		// Clients must implement these methods to render without WSI support
++		bool init() override
++		{
++			fmt::throw_exception("Native swapchain is not implemented yet!");
++		}
++
++		void create(display_handle_t& /*window_handle*/) override
++		{
++			fmt::throw_exception("Native swapchain is not implemented yet!");
++		}
++
++		void destroy(bool /*full*/ = true) override
++		{
++			fmt::throw_exception("Native swapchain is not implemented yet!");
++		}
++
++		VkResult present(VkSemaphore /*semaphore*/, u32 /*index*/) override
++		{
++			fmt::throw_exception("Native swapchain is not implemented yet!");
++		}
++
++		// Generic accessors
++		void end_frame(command_buffer& cmd, u32 index) override
++		{
++			swapchain_images[index].second->do_dma_transfer(cmd);
++		}
++
++		VkImage get_image(u32 index) override
++		{
++			return swapchain_images[index].second->value;
++		}
++
++		VkImageLayout get_optimal_present_layout() const override
++		{
++			return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++		}
++
++	protected:
++		void init_swapchain_images(render_device& dev, u32 preferred_count) override;
++	};
++
++	// RichEMU: takes each finished picture (BGRA, width, height).
++	extern void (*g_host_picture)(const u32* pixels, u32 width, u32 height);
++
++	class swapchain_host : public native_swapchain_base
++	{
++	public:
++		using native_swapchain_base::native_swapchain_base;
++
++		bool init() override
++		{
++			swapchain_images.clear();
++			init_swapchain_images(dev, 3);
++			return true;
++		}
++
++		void create(display_handle_t& /*window_handle*/) override {}
++
++		void destroy(bool full = true) override
++		{
++			swapchain_images.clear();
++
++			if (full)
++				dev.destroy();
++		}
++
++		// Only called once the graphics card has finished this picture
++		VkResult present(VkSemaphore /*semaphore*/, u32 index) override
++		{
++			auto& src = swapchain_images[index];
++			g_host_picture(static_cast<const u32*>(src.second->get_pixels()), m_width, m_height);
++			src.second->free_pixels();
++			src.first = false;
++			return VK_SUCCESS;
++		}
++	};
++
++	class swapchain_WSI : public WSI_swapchain_base
++	{
++		VkSurfaceKHR m_surface = VK_NULL_HANDLE;
++		VkColorSpaceKHR m_color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
++		VkSwapchainKHR m_vk_swapchain = nullptr;
++
++		PFN_vkCreateSwapchainKHR _vkCreateSwapchainKHR = nullptr;
++		PFN_vkDestroySwapchainKHR _vkDestroySwapchainKHR = nullptr;
++		PFN_vkGetSwapchainImagesKHR _vkGetSwapchainImagesKHR = nullptr;
++		PFN_vkAcquireNextImageKHR _vkAcquireNextImageKHR = nullptr;
++		PFN_vkQueuePresentKHR _vkQueuePresentKHR = nullptr;
++
++		bool m_wm_reports_flag = false;
++
++	protected:
++		void init_swapchain_images(render_device& dev, u32 preferred_count = 0) override;
++
++	public:
++		swapchain_WSI(vk::physical_device& gpu, u32 present_queue, u32 graphics_queue, u32 transfer_queue, VkFormat format, VkSurfaceKHR surface, VkColorSpaceKHR color_space, bool force_wm_reporting_off);
++
++		~swapchain_WSI() override = default;
++
++		void create(display_handle_t&) override
++		{}
++
++		void destroy(bool = true) override;
++
++		std::pair<VkSurfaceCapabilitiesKHR, bool> init_surface_capabilities();
++
++		using WSI_swapchain_base::init;
++		bool init() override;
++
++		bool supports_automatic_wm_reports() const override
++		{
++			return m_wm_reports_flag;
++		}
++
++		VkResult acquire_next_swapchain_image(VkSemaphore semaphore, u64 timeout, u32* result) override
++		{
++			return vkAcquireNextImageKHR(dev, m_vk_swapchain, timeout, semaphore, VK_NULL_HANDLE, result);
++		}
++
++		void end_frame(command_buffer& /*cmd*/, u32 /*index*/) override
++		{}
++
++		VkResult present(VkSemaphore semaphore, u32 image) override;
++
++		VkImage get_image(u32 index) override
++		{
++			return swapchain_images[index].value;
++		}
++
++		VkImageLayout get_optimal_present_layout() const override
++		{
++			return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
++		}
++	};
++
++	struct WSI_config
++	{
++		bool supports_automatic_wm_reports = true;
++	};
++}
+diff --git a/rpcs3/Emu/games_config.cpp b/rpcs3/Emu/games_config.cpp
+index ea4b317..f53cd06 100644
+--- a/rpcs3/Emu/games_config.cpp
++++ b/rpcs3/Emu/games_config.cpp
+@@ -10,7 +10,7 @@ LOG_CHANNEL(cfg_log, "CFG");
+ 
+ games_config::games_config()
+ {
+-	load();
++	// RichEMU keeps the list of games itself, and its folder is not known yet here
+ }
+ 
+ games_config::~games_config()
+diff --git a/rpcs3/util/fixed_typemap.hpp b/rpcs3/util/fixed_typemap.hpp
+index bcb5f36..430887d 100644
+--- a/rpcs3/util/fixed_typemap.hpp
++++ b/rpcs3/util/fixed_typemap.hpp
+@@ -215,10 +215,7 @@ namespace stx
+ 
+ 		manual_typemap& operator=(const manual_typemap&) = delete;
+ 
+-		~manual_typemap()
+-		{
+-			ensure(!m_info);
+-		}
++		~manual_typemap() = default; // RichEMU: a library is unloaded with the process, without cleaning up
+ 
+ 		void reset()
+ 		{

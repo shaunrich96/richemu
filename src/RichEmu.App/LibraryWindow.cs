@@ -392,6 +392,11 @@ public sealed partial class LibraryWindow : Window
     {
         if (_playing) return;
         if (!File.Exists(game.Path)) { _db.SetMissing(game.Id, true); Reload(); Locate(game); return; }
+        if (!OfferFirmware(game)) Start(game);
+    }
+
+    private async void Start(Game game)
+    {
         await Launch(["--play", game.Id], $"Playing {game.Title}");
         Reload();
         FocusSelected();

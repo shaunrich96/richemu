@@ -1,0 +1,41 @@
+// The little of Qt that RPCS3's list of messages uses.
+#pragma once
+#include "Emu/RSX/Overlays/overlay_utils.h"
+
+#include <string>
+
+#define Q_OBJECT
+
+class QString {
+public:
+  QString(const char* from = "") : text(from ? from : "") {}
+  QString(std::string from) : text(std::move(from)) {}
+  static QString fromStdString(const std::string& from) { return from; }
+
+  // Puts a value in the place of the lowest %0, %1 and so on.
+  template<typename T> QString arg(const T& value) const {
+    std::string put;
+    if constexpr(std::is_constructible_v<std::string, T>) put = std::string(value);
+    else if constexpr(std::is_same_v<T, QString>) put = value.text;
+    else put = std::to_string(value);
+    for(char digit = '0'; digit <= '9'; digit++) {
+      const std::string mark{'%', digit};
+      if(text.find(mark) == std::string::npos) continue;
+      auto out = text;
+      for(size_t at = 0; (at = out.find(mark, at)) != std::string::npos; at += put.size()) out.replace(at, 2, put);
+      return out;
+    }
+    return *this;
+  }
+
+  const std::string& toStdString() const { return text; }
+  std::u32string toStdU32String() const { return utf8_to_u32string(text); }
+
+private:
+  std::string text;
+};
+
+class QObject {
+public:
+  static QString tr(const char* text, const char* = nullptr) { return text; }
+};
