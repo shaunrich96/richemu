@@ -12,7 +12,7 @@ using static SDL.SDL3;
 
 namespace RichEmu.Player;
 
-public sealed record PlayRequest(Game Game, AppPaths Paths, string Version, bool Windowed = false, string? AchievementsHost = null, CoopStart? Coop = null);
+public sealed record PlayRequest(Game Game, AppPaths Paths, string Version, bool Windowed = false, string? AchievementsHost = null, CoopStart? Coop = null, (string Title, string Text)? Notice = null);
 
 /// <summary>Runs one game in its own fullscreen window until the player quits.</summary>
 public sealed unsafe partial class PlayerHost : IDisposable
@@ -131,6 +131,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         if (_coop is { IsHost: false }) _achievementsProblem = "Trophies are only earned in games you host yourself.";
         else StartAchievements();
         if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System));
+        if (_request.Notice is { } notice) Show(notice.Title, notice.Text, null);
         while (!_quit)
         {
             var now = _clock.Elapsed;

@@ -33,6 +33,14 @@ Wi-Fi range that share no network, using Wi-Fi Direct. Everyone needs their own 
 
 Each device runs the whole game, and only button presses are sent (see `src/RichEmu.Coop/CoopSession.cs`).
 
+## Save backup and sync
+**Settings > Set up save backup** copies every save and save state to a folder of your choice after each game. Choose a folder that OneDrive, Dropbox or a
+similar service keeps the same on all your PCs, and each PC picks up where the last one left off. RichEMU itself sends nothing over the internet.
+
+- If two PCs changed the same save without knowing of each other, neither is replaced. RichEMU asks which one to go on with and keeps the other.
+- The last 10 backups of each save stay in the folder (3 of very large ones), and **Bring back an earlier save** returns to any of them.
+- A backup is a plain `.zip` whose `files` folder holds the save. Backups are never changed after they are written. See `src/RichEmu.Core/Storage/SaveSync.cs`.
+
 ## Updates
 Every change on `main` that passes its checks is published as a release with a Windows installer. Installed copies look
 for the newest release on GitHub when the library opens and every six hours after that, download it in the background, and install it the next time the
