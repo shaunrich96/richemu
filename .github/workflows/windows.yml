@@ -169,6 +169,15 @@ jobs:
         with:
           install_runtime_only: true
           install_lavapipe: true
+      # A free program (GPL 2) that starts and runs the way real N64 games do. Only used here, never shipped.
+      - name: Fetch an N64 program
+        shell: bash
+        run: |
+          git init -q n64-program
+          git -C n64-program fetch -q --depth 1 https://github.com/mupen64plus/mupen64plus-rom abd5b15498eb86101c2a56eb49460a264365b3ba
+          git -C n64-program checkout -q FETCH_HEAD
+          test -f n64-program/m64p_test_rom.v64
+          echo "RICHEMU_N64_PROGRAM=$(cygpath -w "$PWD/n64-program/m64p_test_rom.v64")" >> "$GITHUB_ENV"
       - run: dotnet test --logger "console;verbosity=normal" --blame-hang-timeout 90s
   package:
     needs: [engine, xbox]
