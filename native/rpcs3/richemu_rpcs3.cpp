@@ -567,6 +567,7 @@ void applySettings() {
 }
 
 bool start(const files::path& file) {
+  Emu.Init(); // unpacking the firmware needs the console's drives
   installFirmware();
   if(utils::get_firmware_version().empty() && extension(file) != ".elf") {
     problem = explain(game_boot_result::firmware_missing);

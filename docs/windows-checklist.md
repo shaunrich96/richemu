@@ -7,9 +7,9 @@ These need your PC, your controller or your account, so they could not be done w
 3. Add your games folder. Names and box art should appear.
 4. Play one game for each console. Check picture, sound and speed.
    Xbox: put the console's boot ROM and BIOS in a folder named `xbox` in the BIOS folder first (Settings opens it).
-   PS Vita: put `PSVUPDAT.PUP` and `PSP2UPDAT.PUP` from Sony's website in the BIOS folder first. The first start of a game takes longer, because both are unpacked.
+   PS Vita: with an empty BIOS folder, starting a game offers to download the system software from Sony; choose that and check that the game starts afterwards. The first start of a game takes longer, because both are unpacked.
    PlayStation 2: put the BIOS of your PlayStation 2 in the BIOS folder first.
-   PlayStation 3: put `PS3UPDAT.PUP` from Sony's website in the BIOS folder first. The first start unpacks it, and the first start of each game can take several minutes while its program is translated; the screen shows how far it is.
+   PlayStation 3: as for PS Vita, let RichEMU download the system software from Sony. The first start unpacks it, and the first start of each game can take several minutes while its program is translated; the screen shows how far it is.
 5. Hold View + Menu for half a second to pause. Open Controls and remap a button.
 6. In Controls, press L4 and R4 and see whether "Pressed now" shows anything new.
 7. Unplug the controller during a game. It should pause, then carry on when plugged back in.
