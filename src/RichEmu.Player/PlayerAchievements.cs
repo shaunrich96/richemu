@@ -26,8 +26,8 @@ public sealed partial class PlayerHost
             _achievementsProblem = "RetroAchievements can't be reached. RichEMU keeps trying.";
             await Task.Delay(TimeSpan.FromSeconds(30));
         }
-        byte[]? content = RomIdentifier.ReadCartridge(_game.Path, _game.System);
-        _achievementsProblem = await service.LoadGameAsync(_core, _game.Path, content);
+        byte[]? content = RomIdentifier.ReadCartridge(_gamePath, _game.System);
+        _achievementsProblem = await service.LoadGameAsync(_core, _gamePath, content);
         if (_achievementsProblem is not null) return;
         var trophies = service.Trophies();
         KeepTrophies();

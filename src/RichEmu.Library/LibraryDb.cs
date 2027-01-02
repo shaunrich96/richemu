@@ -23,7 +23,12 @@ public sealed record Game
     public bool Missing { get; init; }
     public DateTime? LastPlayed { get; init; }
     public TimeSpan PlayTime { get; init; }
+    /// <summary>Higher for games added later.</summary>
+    public long Added { get; init; }
 }
+
+/// <summary>Games a person has put together under a name.</summary>
+public sealed record Collection(long Id, string Name, IReadOnlySet<string> Games);
 
 /// <summary>The library file. Values a person typed are kept apart from found ones, so a rescan never loses them.</summary>
 public sealed class LibraryDb : IDisposable
@@ -52,6 +57,9 @@ public sealed class LibraryDb : IDisposable
               favorite INTEGER NOT NULL DEFAULT 0, missing INTEGER NOT NULL DEFAULT 0, last_played INTEGER, play_seconds REAL NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS edits (id TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (id, field));
             CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS collections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE);
+            CREATE TABLE IF NOT EXISTS collection_games (collection INTEGER NOT NULL, game TEXT NOT NULL, PRIMARY KEY (collection, game));
+            CREATE TABLE IF NOT EXISTS passed_over (path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL, rules INTEGER NOT NULL, game TEXT);
             """);
     }
 
@@ -67,8 +75,8 @@ public sealed class LibraryDb : IDisposable
         lock (_lock)
         {
             var edits = Query("SELECT id, field, value FROM edits", r => (Id: r.GetString(0), Field: r.GetString(1), Value: r.GetString(2))).ToLookup(e => e.Id);
-            return Query($"SELECT id, system, path, {Columns}, favorite, missing, last_played, play_seconds FROM games", r => Read(r, edits))
-                .OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            return Query($"SELECT id, system, path, {Columns}, favorite, missing, last_played, play_seconds, rowid FROM games", r => Read(r, edits))
+                .Sorted(Core.Storage.GameOrder.Title).ToList();
         }
     }
 
@@ -86,7 +94,7 @@ public sealed class LibraryDb : IDisposable
             Released = Field(9), Players = Field(10), Description = Field(11), DescriptionSource = mine.ContainsKey("description") ? "" : r.GetString(12),
             Favorite = r.GetBoolean(13), Missing = r.GetBoolean(14),
             LastPlayed = r.IsDBNull(15) ? null : DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(15)).LocalDateTime,
-            PlayTime = TimeSpan.FromSeconds(r.GetDouble(16)),
+            PlayTime = TimeSpan.FromSeconds(r.GetDouble(16)), Added = r.GetInt64(17),
         };
     }
 
@@ -112,6 +120,66 @@ public sealed class LibraryDb : IDisposable
             ("$name", facts?.Name ?? ""), ("$region", facts?.Region ?? ""), ("$developer", facts?.Developer ?? ""), ("$publisher", facts?.Publisher ?? ""),
             ("$genre", facts?.Genre ?? ""), ("$released", facts?.Released ?? ""), ("$players", facts?.Players ?? ""));
     }
+
+    // ---- packed files that gave no game of their own. Opening them again at every start would take long.
+
+    /// <summary>Goes up when RichEMU learns to recognize more, so that files passed over before get another look.</summary>
+    private const int Rules = 1;
+
+    /// <param name="game">The game it is a second copy of, or null if it is no game.</param>
+    public void PassOver(string path, long size, long modified, string? game) =>
+        Execute("INSERT OR REPLACE INTO passed_over VALUES ($p, $s, $m, $r, $g)", ("$p", path), ("$s", size), ("$m", modified), ("$r", Rules), ("$g", (object?)game ?? DBNull.Value));
+
+    /// <summary>True if this file was opened before and is still no use. A second copy is, once the first is gone.</summary>
+    public bool WasPassedOver(string path, long size, long modified)
+    {
+        List<string?> first;
+        lock (_lock)
+            first = Query("SELECT p.game, g.path FROM passed_over p LEFT JOIN games g ON g.id = p.game WHERE p.path = $p AND p.size = $s AND p.modified = $m AND p.rules = $r",
+                r => r.IsDBNull(0) ? null : r.IsDBNull(1) ? "" : r.GetString(1), ("$p", path), ("$s", size), ("$m", modified), ("$r", Rules));
+        return first.Count > 0 && (first[0] is not { } copy || copy != path && File.Exists(copy));
+    }
+
+    public void ForgetPassedOver() => Execute("DELETE FROM passed_over");
+
+    // ---- collections
+
+    public IReadOnlyList<Collection> Collections()
+    {
+        lock (_lock)
+        {
+            var games = Query("SELECT collection, game FROM collection_games", r => (Id: r.GetInt64(0), Game: r.GetString(1))).ToLookup(g => g.Id, g => g.Game);
+            return Query("SELECT id, name FROM collections", r => new Collection(r.GetInt64(0), r.GetString(1), games[r.GetInt64(0)].ToHashSet()))
+                .OrderBy(c => LibraryOrder.Key(c.Name), StringComparer.OrdinalIgnoreCase).ToList();
+        }
+    }
+
+    /// <summary>Returns null if the name is empty or another collection has it.</summary>
+    public long? AddCollection(string name)
+    {
+        if (!IsFree(name, null)) return null;
+        lock (_lock) return Query("INSERT INTO collections (name) VALUES ($n) RETURNING id", r => r.GetInt64(0), ("$n", name.Trim())).Single();
+    }
+
+    public bool RenameCollection(long id, string name)
+    {
+        if (!IsFree(name, id)) return false;
+        Execute("UPDATE collections SET name = $n WHERE id = $id", ("$n", name.Trim()), ("$id", id));
+        return true;
+    }
+
+    private bool IsFree(string name, long? except) =>
+        !string.IsNullOrWhiteSpace(name) && !Collections().Any(c => c.Id != except && c.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Takes the collection away, not its games.</summary>
+    public void DeleteCollection(long id)
+    {
+        Execute("DELETE FROM collection_games WHERE collection = $id", ("$id", id));
+        Execute("DELETE FROM collections WHERE id = $id", ("$id", id));
+    }
+
+    public void SetInCollection(long id, string game, bool inside) =>
+        Execute(inside ? "INSERT OR IGNORE INTO collection_games VALUES ($id, $g)" : "DELETE FROM collection_games WHERE collection = $id AND game = $g", ("$id", id), ("$g", game));
 
     public void SetDescription(string id, string text, string source) =>
         Execute("UPDATE games SET description = $t, description_source = $s WHERE id = $id", ("$t", text), ("$s", source), ("$id", id));

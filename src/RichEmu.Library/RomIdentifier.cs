@@ -27,32 +27,37 @@ public static class RomIdentifier
     private const int LargestCartridge = 512 << 20; // the biggest Nintendo DS card
 
     public static bool MayBeGame(string path) =>
-        Extensions.ContainsKey(Path.GetExtension(path)) || Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase);
+        Extensions.ContainsKey(Path.GetExtension(path)) || PackedGames.IsPacked(path);
 
     /// <summary>Returns null if the file is not a game RichEMU plays. Opens it read-only.</summary>
-    public static RomIdentity? Identify(string path)
+    public static RomIdentity? Identify(string path, CancellationToken cancel = default)
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         string extension = Path.GetExtension(path);
         if (Ps3Files.Identify(path, file) is { } ps3) return ps3;
         if (DiscIdentifier.MayBeDisc(path, file) && DiscIdentifier.Identify(path, file) is { } disc) return disc;
         bool vita = extension.Equals(".vpk", StringComparison.OrdinalIgnoreCase);
-        if (!vita && !extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+        bool packed = PackedGames.IsPacked(path);
+        if (!vita && !packed)
             return Extensions.TryGetValue(extension, out var known) && known.IsCartridge() | known == SystemId.Psp ? Identify(file, known) : null;
         try
         {
-            using var zip = new ZipArchive(file, ZipArchiveMode.Read);
-            if (VitaFiles.Read(zip) is { } app) return new RomIdentity(SystemId.Vita, "vita-" + app.Id.ToLowerInvariant(), [app.Id.ToUpperInvariant()], app.Title, app.IconPng);
-            if (vita) return null;
-            foreach (var entry in zip.Entries)
+            if (!PackedGames.IsSevenZip(path))
             {
-                if (!Extensions.TryGetValue(Path.GetExtension(entry.Name), out var system) || !system.IsCartridge()) continue;
-                if (entry.Length is 0 or > LargestCartridge) continue;
-                using var content = entry.Open();
-                var memory = new MemoryStream((int)entry.Length);
-                content.CopyTo(memory);
-                if (Identify(memory, system) is { } found) return found;
+                using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+                if (VitaFiles.Read(zip) is { } app) return new RomIdentity(SystemId.Vita, "vita-" + app.Id.ToLowerInvariant(), [app.Id.ToUpperInvariant()], app.Title, app.IconPng);
+                if (vita) return null;
             }
+            if (PackedGames.IdentifyDisc(path, PackedGames.FirstLook, cancel) is { } unpacked) return unpacked;
+            RomIdentity? found = null;
+            PackedGames.Read(path, files => files.Where(f => CartridgeType(f) is not null), (packedFile, content) =>
+            {
+                cancel.ThrowIfCancellationRequested();
+                var memory = new MemoryStream((int)packedFile.Size);
+                content.CopyTo(memory);
+                return (found = Identify(memory, CartridgeType(packedFile)!.Value)) is null;
+            });
+            return found;
         }
         catch (InvalidDataException) { }
         return null;
@@ -62,15 +67,21 @@ public static class RomIdentifier
     public static byte[]? ReadCartridge(string path, SystemId system)
     {
         if (!system.IsCartridge()) return null;
-        if (!Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase)) return Straighten(File.ReadAllBytes(path), system);
-        using var zip = ZipFile.OpenRead(path);
-        var entry = zip.Entries.FirstOrDefault(e => Extensions.TryGetValue(Path.GetExtension(e.Name), out var s) && SameKind(s, system) && e.Length <= LargestCartridge);
-        if (entry is null) return null;
-        using var content = entry.Open();
-        var memory = new MemoryStream();
-        content.CopyTo(memory);
-        return Straighten(memory.ToArray(), system);
+        if (!PackedGames.IsPacked(path)) return Straighten(File.ReadAllBytes(path), system);
+        byte[]? data = null;
+        PackedGames.Read(path, files => files.Where(f => CartridgeType(f) is { } s && SameKind(s, system)).Take(1), (_, content) =>
+        {
+            var memory = new MemoryStream();
+            content.CopyTo(memory);
+            data = memory.ToArray();
+            return false;
+        });
+        return data is null ? null : Straighten(data, system);
     }
+
+    /// <summary>The console a packed file is a cartridge for, going by its name. Null for anything else.</summary>
+    private static SystemId? CartridgeType(PackedFile file) =>
+        file.Size is > 0 and <= LargestCartridge && Extensions.TryGetValue(file.Type, out var system) && system.IsCartridge() ? system : null;
 
     // Game Boy and Game Boy Color games share their file types; the contents tell them apart.
     private static bool SameKind(SystemId a, SystemId b) => a == b || a is SystemId.GameBoy && b is SystemId.GameBoyColor;
@@ -81,11 +92,14 @@ public static class RomIdentifier
     /// <summary>The file to give the engine: usually the game itself, or a straightened copy of an interleaved Genesis dump.</summary>
     public static string ForEngine(string path, SystemId system, string id, string cacheFolder)
     {
-        bool zipped = Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase);
-        if (zipped && system is SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds)
+        bool zipped = PackedGames.IsPacked(path);
+        if (zipped && (system is SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds || PackedGames.IsSevenZip(path) && system.IsCartridge()))
         {
-            // These engines only read plain files.
-            string plain = Path.Combine(cacheFolder, id + system switch { SystemId.Gba => ".gba", SystemId.Ds => ".nds", _ => ".gb" });
+            // These engines only read plain files, and none reads .7z.
+            string plain = Path.Combine(cacheFolder, id + system switch
+            {
+                SystemId.Gba => ".gba", SystemId.Ds => ".nds", SystemId.Nes => ".nes", SystemId.Snes => ".sfc", SystemId.Genesis => ".md", SystemId.N64 => ".z64", _ => ".gb",
+            });
             if (!File.Exists(plain) && ReadCartridge(path, system) is { } data) Core.Storage.AtomicFile.Write(plain, data);
             return plain;
         }

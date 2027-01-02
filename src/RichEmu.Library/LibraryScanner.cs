@@ -10,6 +10,7 @@ public sealed class LibraryScanner(LibraryDb db, string artFolder)
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
         int found = 0, skipped = 0;
+        PackedGames.CleanUp();
         var unreadable = new List<string>();
         var all = new HashSet<string>();
         foreach (string folder in folders.Where(Directory.Exists))
@@ -28,12 +29,19 @@ public sealed class LibraryScanner(LibraryDb db, string artFolder)
             {
                 var info = new FileInfo(path);
                 if (db.IsCurrent(path, info.Length, info.LastWriteTimeUtc.Ticks)) { found++; continue; }
-                if (RomIdentifier.Identify(path) is not { } rom) { skipped++; continue; }
+                if (PackedGames.IsPacked(path) && db.WasPassedOver(path, info.Length, info.LastWriteTimeUtc.Ticks)) { skipped++; continue; }
+                if (RomIdentifier.Identify(path, cancel) is not { } rom)
+                {
+                    if (PackedGames.IsPacked(path)) db.PassOver(path, info.Length, info.LastWriteTimeUtc.Ticks, null);
+                    skipped++;
+                    continue;
+                }
                 var facts = GameDatabase.Find(rom.System, rom.Keys);
                 string title = facts is not null ? GameDatabase.DisplayTitle(facts.Name)
                     : !string.IsNullOrWhiteSpace(rom.EmbeddedTitle) ? rom.EmbeddedTitle
                     : GameDatabase.DisplayTitle(Path.GetFileNameWithoutExtension(path));
                 db.Save(rom, path, info.Length, info.LastWriteTimeUtc.Ticks, title, facts);
+                if (PackedGames.IsPacked(path) && db.Find(rom.Id)?.Path != path) db.PassOver(path, info.Length, info.LastWriteTimeUtc.Ticks, rom.Id);
                 if (rom.EmbeddedIcon is { Length: > 0 } icon)
                     Core.Storage.AtomicFile.Write(Path.Combine(artFolder, rom.Id, "icon.png"), icon);
                 found++;
