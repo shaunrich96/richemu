@@ -54,15 +54,18 @@ diff --git a/common/Windows/WinHostSys.cpp b/common/Windows/WinHostSys.cpp
 index 90c2305..007d9e2 100644
 --- a/common/Windows/WinHostSys.cpp
 +++ b/common/Windows/WinHostSys.cpp
-@@ -345,7 +345,8 @@ LONG PageFaultHandler::ExceptionHandler(PEXCEPTION_POINTERS exi)
+@@ -345,7 +345,10 @@ LONG PageFaultHandler::ExceptionHandler(PEXCEPTION_POINTERS exi)
  bool PageFaultHandler::Install(Error* error)
  {
  	std::unique_lock lock(s_exception_handler_mutex);
 -	pxAssertRel(!s_installed, "Page fault handler has already been installed.");
-+	if (s_installed)
-+		return true; // from the game before
++	// RichEMU: goes in front again for every game, because another engine may have put its own there since.
++	static PVOID before = nullptr;
++	if (before)
++		RemoveVectoredExceptionHandler(before);
  
- 	PVOID handle = AddVectoredExceptionHandler(1, ExceptionHandler);
+-	PVOID handle = AddVectoredExceptionHandler(1, ExceptionHandler);
++	PVOID handle = before = AddVectoredExceptionHandler(1, ExceptionHandler);
  	if (!handle)
 diff --git a/pcsx2/GS/Renderers/Common/GSRenderer.cpp b/pcsx2/GS/Renderers/Common/GSRenderer.cpp
 index 1d77040..fe141ee 100644
