@@ -66,9 +66,68 @@ public sealed class SaveStore(string folder)
             return File.Exists(path) ? new StateInfo(slot, File.GetLastWriteTime(path), PicturePath(gameId, slot)) : null;
         })];
 
+    // ---- one memory card for all discs of a game. It is the battery save of one disc; the other discs' folders say which.
+
+    private string PointerPath(string gameId) => Path.Combine(GameFolder(gameId), "shared-card.txt");
+
+    /// <summary>The game whose battery save is the card of these discs, given in order.</summary>
+    public string CardOwner(IReadOnlyList<string> ids)
+    {
+        string owner = ids.FirstOrDefault(id => PointsTo(id) is not null) ?? ids[0];
+        for (int i = 0; i < 10 && PointsTo(owner) is { } next; i++) owner = next;
+        return owner;
+    }
+
+    private string? PointsTo(string gameId)
+    {
+        string path = PointerPath(gameId);
+        if (!File.Exists(path)) return null;
+        string owner = File.ReadAllText(path).Trim();
+        return owner != gameId && IsGameId(owner) ? owner : null;
+    }
+
+    /// <summary>
+    /// Makes these discs share a card, which gets the saves that each had on a card of its own. The old cards are kept under another name.
+    /// Returns the discs whose saves could not be added. Theirs stay as they are, and the next call tries again.
+    /// </summary>
+    public IReadOnlyList<string> JoinCards(IReadOnlyList<string> ids)
+    {
+        string owner = CardOwner(ids);
+        var apart = new List<string>();
+        foreach (string id in ids.Distinct().Where(id => id != owner))
+        {
+            string path = SavePath(id), shared = SavePath(owner);
+            byte[] own = Read(id), card = Read(owner);
+            if (own.Length > 0)
+            {
+                byte[]? joined = card.Length == 0 ? own : MemoryCard.Join(card, own, File.GetLastWriteTimeUtc(path) > File.GetLastWriteTimeUtc(shared));
+                if (joined is null) apart.Add(id);
+                else
+                {
+                    if (card.Length > 0 && !card.AsSpan().SequenceEqual(joined)) AtomicFile.Write(Unused(owner), card);
+                    // In this order, so that being interrupted never loses a save: at worst the card is added again.
+                    Write(owner, joined);
+                    File.Move(path, Unused(id));
+                }
+            }
+            if (PointsTo(id) != owner) AtomicFile.Write(PointerPath(id), System.Text.Encoding.ASCII.GetBytes(owner));
+        }
+        return apart;
+    }
+
+    private string Unused(string gameId)
+    {
+        string Name(int number) => Path.Combine(GameFolder(gameId), $"battery-before-sharing{(number > 1 ? "-" + number : "")}.sav");
+        int free = 1;
+        while (File.Exists(Name(free))) free++;
+        return Name(free);
+    }
+
+    private static bool IsGameId(string text) => text.Length > 0 && text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
     private string GameFolder(string gameId)
     {
-        if (gameId.Length == 0 || !gameId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+        if (!IsGameId(gameId))
             throw new ArgumentException("Not a game id.", nameof(gameId));
         return Path.Combine(folder, gameId);
     }

@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using RichEmu.Core;
 using RichEmu.Core.Input;
 using RichEmu.Core.Storage;
@@ -59,6 +58,7 @@ public sealed unsafe partial class PlayerHost
         .. _game.System.HasStates() ? (MenuItem[])[
             new("Save state") { Select = () => _menu.Open(() => SlotsPage(saving: true)) },
             new("Load state") { Select = () => _menu.Open(() => SlotsPage(saving: false)) }] : [],
+        .. _tray.CanChange ? (MenuItem[])[new("Change disc") { Value = () => $"Disc {_tray.Current.Number}", Select = () => _menu.Open(DiscsPage) }] : [],
         new("Controls") { Select = () => _menu.Open(_controls.Page) },
         new("Trophies") { Select = () => _menu.Open(TrophiesPage) },
         new("Display and sound") { Select = () => _menu.Open(DisplayPage) },
@@ -66,6 +66,20 @@ public sealed unsafe partial class PlayerHost
         new("Restart game") { Select = () => _menu.Open(() => Menus.Confirm(_menu, "Restart the game?", "Anything since your last save is lost.", "Restart", () => { _core.Reset(); _coop?.Jumped(); _achievements?.Reset(); Resume(); })) },
         new("Quit") { Select = () => { RequestQuit(); } },
     ]);
+
+    private MenuPage DiscsPage() => new("Change disc", [.. _tray.Discs.Select(disc => new MenuItem($"Disc {disc.Number}")
+    {
+        Value = () => disc == _tray.Current ? "In the console" : "",
+        Enabled = disc != _tray.Current,
+        Select = () =>
+        {
+            try { _tray.Insert(disc); }
+            catch (OperationCanceledException) { return; } // the player didn't want to wait for it to unpack
+            catch (EmulationException e) { Show($"Disc {disc.Number} could not be put in", e.Message, null); return; }
+            Show($"Disc {disc.Number} is in the console", "", null);
+            Resume();
+        },
+    })]) { Hint = "Change it when the game asks for another disc" };
 
     private MenuPage SlotsPage(bool saving)
     {
@@ -85,15 +99,9 @@ public sealed unsafe partial class PlayerHost
 
     private void SaveState(int slot)
     {
-        byte[] game;
-        try { game = _core.SaveState(); _coop?.Jumped(); }
+        byte[] file;
+        try { file = _tray.SaveState(_achievements?.SaveProgress() ?? []); _coop?.Jumped(); }
         catch (EmulationException e) { Show("The state could not be saved", e.Message, null); return; }
-        byte[] progress = _achievements?.SaveProgress() ?? [];
-        var file = new byte[8 + game.Length + progress.Length];
-        "RST1"u8.CopyTo(file);
-        BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(4), game.Length);
-        game.CopyTo(file, 8);
-        progress.CopyTo(file, 8 + game.Length);
         var video = _core.Video;
         string title = $"Saved to slot {slot + 1}";
         try { _saves.WriteState(_game.Id, slot, file, Overlay.Png(video.Pixels, video.Width, video.Height, video.Aspect, 320)); }
@@ -105,18 +113,15 @@ public sealed unsafe partial class PlayerHost
 
     private void LoadState(int slot)
     {
-        byte[]? file = _saves.ReadState(_game.Id, slot);
         try
         {
-            if (file is null || file.Length < 8 || !file.AsSpan(0, 4).SequenceEqual("RST1"u8)) throw new EmulationException("This save state is damaged.");
-            int length = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(4));
-            if (length < 0 || length > file.Length - 8) throw new EmulationException("This save state is damaged.");
-            _core.LoadState(file.AsSpan(8, length));
+            byte[] progress = _tray.LoadState(_saves.ReadState(_game.Id, slot));
             _coop?.Jumped();
-            _achievements?.LoadProgress(file.AsSpan(8 + length));
+            _achievements?.LoadProgress(progress);
             Show($"Loaded slot {slot + 1}", "", null);
             Resume();
         }
+        catch (OperationCanceledException) { } // the state's disc was not unpacked
         catch (EmulationException e) { Show("Could not load this state", e.Message, null); }
     }
 

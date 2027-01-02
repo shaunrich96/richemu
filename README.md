@@ -34,6 +34,13 @@ folder of files rather than an image, can't be played packed.
 **Sort by** orders every shelf by title, when you last played, when a game was added, play time, release date or console. **New collection** makes a shelf of your own;
 choose a game and then **Collections** to put it there. Deleting a collection never deletes its games.
 
+## PlayStation games on several discs
+When a game asks for another disc, open the pause menu and choose **Change disc**. RichEMU recognizes the discs of a game by their names, such as
+`Some Game (Disc 1).cue` and `Some Game (Disc 2).cue`, in one folder or anywhere in the library. A `.pbp` file that holds all discs works too.
+
+The discs share one memory card. Saves that each disc had on a card of its own before are copied to it, and the old cards stay in the
+`saves` folder as `battery-before-sharing.sav`. Save states remember which disc was in the console.
+
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses
 **Play with someone nearby**; the others choose **Join a nearby game**. RichEMU finds devices on the same network, and on Windows also devices within

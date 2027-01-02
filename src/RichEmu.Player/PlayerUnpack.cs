@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using RichEmu.Core;
 using RichEmu.Library;
 using SDL;
 using static SDL.SDL3;
@@ -8,13 +9,14 @@ namespace RichEmu.Player;
 public sealed unsafe partial class PlayerHost
 {
     /// <summary>Unpacks a disc that is kept in a .7z or .zip, and shows how far along it is. Closing the window or Escape stops it.</summary>
-    private static string Unpack(PlayRequest request)
+    private static string Unpack(PlayRequest request, string path, string id)
     {
         SDL_Window* window = null;
         SDL_Renderer* renderer = null;
         using var stop = new CancellationTokenSource();
         var clock = Stopwatch.StartNew();
         var drawn = TimeSpan.FromSeconds(-1);
+        List<SDL_Event> later = []; // controllers that came or went; a game that is waiting wants to know
 
         void Show(double done)
         {
@@ -28,7 +30,10 @@ public sealed unsafe partial class PlayerHost
             }
             SDL_Event e;
             while (SDL_PollEvent(&e))
+            {
+                if (e.Type is SDL_EventType.SDL_EVENT_GAMEPAD_ADDED or SDL_EventType.SDL_EVENT_GAMEPAD_REMOVED) later.Add(e);
                 if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED || e.Type == SDL_EventType.SDL_EVENT_KEY_DOWN && e.key.key == SDL_Keycode.SDLK_ESCAPE) stop.Cancel();
+            }
             if (renderer == null) return;
             int width, height;
             SDL_GetCurrentRenderOutputSize(renderer, &width, &height);
@@ -53,11 +58,20 @@ public sealed unsafe partial class PlayerHost
             SDL_RenderPresent(renderer);
         }
 
-        try { return PackedGames.Ready(request.Game.Path, request.Game.System, request.Game.Id, request.Paths.Cache, Show, stop.Token); }
+        try { return PackedGames.Ready(path, request.Game.System, id, request.Paths.Cache, Show, stop.Token); }
         finally
         {
             if (renderer != null) SDL_DestroyRenderer(renderer);
             if (window != null) { SDL_DestroyWindow(window); SDL_ShowCursor(); }
+            foreach (var missed in later) { var e = missed; SDL_PushEvent(&e); }
         }
+    }
+
+    /// <summary>The file of another disc, unpacked if needed, for when it is put in during a game.</summary>
+    private string ReadyDisc(Disc disc)
+    {
+        try { return Unpack(_request, disc.Path, disc.GameId); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { throw new EmulationException(e.Message); }
+        finally { if (!_request.Windowed) SDL_HideCursor(); }
     }
 }

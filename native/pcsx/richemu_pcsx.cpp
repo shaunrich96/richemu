@@ -8,7 +8,9 @@ extern "C" {
 #include "frontend/main.h"
 #include "frontend/plugin.h"
 #include "frontend/plugin_lib.h"
+#include "libpcsxcore/cdriso.h"
 #include "libpcsxcore/cdrom-async.h"
+#include "libpcsxcore/cdrom.h"
 #include "libpcsxcore/misc.h"
 #include "libpcsxcore/psxcounters.h"
 #include "libpcsxcore/r3000a.h"
@@ -23,6 +25,8 @@ constexpr size_t CardSize = MCD_SIZE;
 constexpr size_t StateLimit = 0x480000;
 bool initialized = false, pluginsOpen = false, running = false, pictureDirty = false;
 std::string rejected;
+constexpr int LidFrames = 120;  // games look at the lid only now and then
+int lidOpen = 0;  // frames until it closes
 int pictureWidth = 320, pictureHeight = 240, rawHeight = 240;
 
 // Save states are written to memory instead of a file.
@@ -149,8 +153,26 @@ void setPads() {
   }
 }
 
+bool openDisc(const std::string& path, unsigned inside) {
+  cdrIsoMultidiskSelect = inside;
+  set_cd_image(path.c_str());
+  return ReloadCdromPlugin() >= 0 && cdra_open() >= 0 && CheckCdrom() != -1;
+}
+
+// Unlike rich::fail, leaves the game running.
+int refuse(const char* message) {
+  rich::error = message;
+  return 0;
+}
+
+void closeLid() {
+  lidOpen = 0;
+  SetCdOpenCaseTime(0);
+}
+
 void shutDown() {
   running = false;
+  closeLid();
   if(pluginsOpen) ClosePlugins(), pluginsOpen = false;
   if(initialized) SysClose(), initialized = false;
 }
@@ -216,6 +238,7 @@ int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save
   initialized = true;
   findBios();
 
+  cdrIsoMultidiskSelect = 0;
   set_cd_image(rom_path);
   if(LoadPlugins() == -1) return rich::fail("The PlayStation engine could not start.");
   pluginsOpen = true;
@@ -246,6 +269,7 @@ void rich_unload(void) {
 
 void rich_reset(void) {
   if(!running) return;
+  closeLid();
   SysReset();
   LoadCdromMainExe(nullptr);
 }
@@ -253,6 +277,7 @@ void rich_reset(void) {
 void rich_run_frame(void) {
   if(!running) return;
   setPads();
+  if(lidOpen && !--lidOpen) closeLid();
   psxRegs.stop = 0;
   psxCpu->Execute(&psxRegs);
   pl_rearmed_cbs.fskip_dirty = 0;
@@ -276,12 +301,33 @@ int rich_set_state(const uint8_t* data, size_t size) {
   if(running) {
     std::vector<uint8_t> before;
     if(saveState(before) && size == before.size()) {
-      if(loadState(data, size)) return 1;
+      if(loadState(data, size)) { closeLid(); return 1; }
       loadState(before.data(), before.size());
     }
   }
   rich::error = "This save state does not match this game or this version of RichEMU.";
   return 0;
+}
+
+int rich_disc_count(void) { return running ? (int)cdrIsoMultidiskCount : 1; }
+
+int rich_insert_disc(const char* path, int inside, int lid) {
+  if(!running) return refuse("No game is running.");
+  if(strlen(path) >= MAXPATHLEN - 16) return refuse("The path of this disc is too long. Move it to a shorter folder.");
+  std::error_code problem;
+  if(!std::filesystem::is_regular_file(rich::path(path), problem)) return refuse("The disc's file could not be opened.");
+  const std::string before = GetIsoFile();
+  const unsigned insideBefore = cdrIsoMultidiskSelect;
+  if(!openDisc(path, inside)) {
+    openDisc(before, insideBefore);
+    return refuse("This is not a valid game disc for the PlayStation, or it is damaged.");
+  }
+  if(lid) {
+    lidOpen = LidFrames;
+    SetCdOpenCaseTime(-1);
+  }
+  LidInterrupt();  // also makes the drive read the new disc's contents list
+  return 1;
 }
 
 size_t rich_get_save(uint8_t* data, size_t capacity) {
