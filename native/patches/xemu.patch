@@ -682,7 +682,7 @@ index 6bbc5b8..a796cde 100644
 -  xemu_ss.add(files('xemu-os-utils-macos.m'))
 -endif
 -xemu_ss.add(imgui, implot, stb_image, sdl, opengl, fa, fpng, json, fatx, tomlplusplus, genconfig)
-+xemu_ss.add(files('richemu/machine.c', 'richemu/richemu_xemu.cpp', 'xemu-widescreen.c'))
++xemu_ss.add(files('richemu/machine.c', 'richemu/jump.c', 'richemu/richemu_xemu.cpp', 'xemu-widescreen.c'))
 +xemu_ss.add(sdl, opengl, genconfig)
  system_ss.add_all(xemu_ss)
  
@@ -696,3 +696,28 @@ index 31d6156..73c1328 100644
  endif
  util_ss.add(files('sha1.c','rc4.c'))
 -util_ss.add([curl, files('http.c')])
+diff --git a/include/system/os-win32.h b/include/system/os-win32.h
+--- a/include/system/os-win32.h
++++ b/include/system/os-win32.h
+@@ -72,13 +72,15 @@
+ #define longjmp(env, val) __mingw_longjmp(env, val)
+ #elif defined(_WIN64)
+ /*
+- * On windows-x64, setjmp is implemented by _setjmp which needs a second parameter.
+- * If this parameter is NULL, longjump does no stack unwinding.
+- * That is what we need for QEMU. Passing the value of register rsp (default)
+- * lets longjmp try a stack unwinding which will crash with generated code.
++ * RichEMU: the longjmp of Windows ends programs that were built with Control
++ * Flow Guard, and always unwinds unless told not to. See ui/richemu/jump.c.
+  */
+-# undef setjmp
+-# define setjmp(env) _setjmp(env, NULL)
++#undef setjmp
++#undef longjmp
++int __attribute__((returns_twice)) richemu_setjmp(jmp_buf);
++void __attribute__((noreturn)) richemu_longjmp(jmp_buf, int);
++#define setjmp(env) richemu_setjmp(env)
++#define longjmp(env, val) richemu_longjmp(env, val)
+ #endif /* __aarch64__ */
+ /* QEMU uses sigsetjmp()/siglongjmp() as the portable way to specify
+  * "longjmp and don't touch the signal masks". Since we know that the
