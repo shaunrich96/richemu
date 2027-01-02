@@ -286,11 +286,43 @@ jobs:
       - name: Build the installer
         shell: pwsh
         run: |
+          # Setup draws a picture upside down if its rows are stored top to bottom (a negative height).
+          if ([BitConverter]::ToInt32([IO.File]::ReadAllBytes("$PWD\installer\side.bmp"), 22) -le 0) { throw "installer\side.bmp must store its rows bottom to top" }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Select-Object -Last 3 }
           & $iscc /Qp "/DAppVersion=$env:RICHEMU_VERSION" "/DSource=$PWD\dist\RichEMU-win-x64" installer\RichEMU.iss
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem dist\*.exe | ForEach-Object { "{0} {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
+      - name: Photograph the setup wizard
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item dist\RichEMU-Setup-*.exe).FullName "/CURRENTUSER"
+          for ($i = 0; $i -lt 30 -and -not ($wizard = Get-Process RichEMU-Setup-* | Where-Object MainWindowTitle -like "Setup*"); $i++) { Start-Sleep 1 }
+          if (-not $wizard) { throw "the setup wizard did not open" }
+          Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+          $picture.Save("$PWD\shots\setup.png")
+          Get-Process RichEMU-Setup-* | Stop-Process -Force
+          # The logo is the tallest green shape. Only the leg of its R, far left, reaches the last row; the first row spans the name.
+          $logo = @(); $rows = @()
+          for ($y = 0; $y -le $picture.Height; $y++) {
+            $first = -1; $last = -1
+            if ($y -lt $picture.Height) { for ($x = 0; $x -lt $picture.Width; $x++) {
+              $c = $picture.GetPixel($x, $y)
+              if ($c.G -gt 150 -and $c.R -lt 120 -and $c.B -lt 120) { if ($first -lt 0) { $first = $x }; $last = $x }
+            } }
+            if ($first -ge 0) { $rows += [pscustomobject]@{ First = $first; Last = $last } }
+            else { if ($rows.Count -gt $logo.Count) { $logo = $rows }; $rows = @() }
+          }
+          if ($logo.Count -lt 15) { throw "the logo is not in the setup wizard" }
+          $left = ($logo.First | Measure-Object -Minimum).Minimum
+          $width = ($logo.Last | Measure-Object -Maximum).Maximum - $left
+          $top = ($logo[0].Last - $left) / $width; $bottom = ($logo[-1].Last - $left) / $width
+          "::notice title=Setup logo::{0} x {1} pixels; first row reaches {2:P0} of the width, last row {3:P0}" -f $width, $logo.Count, $top, $bottom
+          if ($top -lt 0.7 -or $bottom -gt 0.3) { throw "the logo in the setup wizard is upside down" }
       - name: Install, play, update and uninstall
         shell: pwsh
         run: |
