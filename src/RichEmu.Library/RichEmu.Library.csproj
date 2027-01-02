@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+    <InternalsVisibleTo Include="RichEmu.Tests" />
     <EmbeddedResource Include="$(RepoRoot)data/games/*.tsv.gz" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 

@@ -13,7 +13,8 @@ namespace RichEmu.Library;
 public sealed record GamePatch(string Name, double Speed = 1);
 
 /// <summary>What exists for one game. Engines come with many other codes, cheats among them, and none of those are ever offered.</summary>
-public sealed record GamePatches(GamePatch? Widescreen, GamePatch? SixtyFps)
+/// <param name="Packed">The disc is in a .7z or .zip that wasn't unpacked yet, so what exists isn't known.</param>
+public sealed record GamePatches(GamePatch? Widescreen, GamePatch? SixtyFps, bool Packed = false)
 {
     public static GamePatches None { get; } = new(null, null);
 
@@ -27,12 +28,14 @@ public sealed record GamePatches(GamePatch? Widescreen, GamePatch? SixtyFps)
     /// <param name="engineResources">The folder with the files that engines come with.</param>
     public static GamePatches For(Game game, AppPaths paths, string engineResources)
     {
+        if (!CanSmooth(game.System)) return None;
         try
         {
+            if (PackedGames.Unpacked(game.Path, game.Id, paths.Cache) is not { } disc) return None with { Packed = true };
             return game.System switch
             {
-                SystemId.Ps2 => Ps2Patches.Find(game.Path, paths.Ps2Patches)?.Offer ?? None,
-                SystemId.GameCube => GameCubePatches.Find(game.Path, Path.Combine(engineResources, "dolphin", "GameSettings")),
+                SystemId.Ps2 => Ps2Patches.Find(disc, paths.Ps2Patches)?.Offer ?? None,
+                SystemId.GameCube => GameCubePatches.Find(disc, Path.Combine(engineResources, "dolphin", "GameSettings")),
                 _ => None,
             };
         }
@@ -60,7 +63,7 @@ public sealed record GamePatches(GamePatch? Widescreen, GamePatch? SixtyFps)
         try
         {
             string folder = Path.Combine(paths.EngineFiles, "ps2", "chosen-patches");
-            Ps2Patches.Write(game.Path, paths.Ps2Patches, folder, [.. chosen.Select(p => p.Name)]);
+            Ps2Patches.Write(PackedGames.Unpacked(game.Path, game.Id, paths.Cache)!, paths.Ps2Patches, folder, [.. chosen.Select(p => p.Name)]);
             options.AddRange([("ps2_patch_folder", folder), ("ps2_patches", names), ("ps2_cycle_rate", speed switch { > 2 => "3", > 1.5 => "2", > 1 => "1", _ => "0" })]);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { } // the game still runs as it always did

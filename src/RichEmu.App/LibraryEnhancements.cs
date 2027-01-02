@@ -51,6 +51,11 @@ public sealed partial class LibraryWindow
                 part.Children.Add(Note("The list of PlayStation 2 patches could not be downloaded. Open this page again when you are online."));
                 return;
             }
+            if (found.Packed)
+            {
+                part.Children.Add(Note("This game is packed. Once you have played it, this page can say which patches there are for it. Until then it follows the settings for all games."));
+                return;
+            }
             bool anyway = GamePatches.WidensAnyGame(game.System);
             if (found.Widescreen is not null || anyway) part.Children.Add(own("Widescreen", general.Widescreen, current.Widescreen, (s, v) => s with { Widescreen = v }));
             if (found.SixtyFps is not null) part.Children.Add(own("60 fps", general.SixtyFps, current.SixtyFps, (s, v) => s with { SixtyFps = v }));

@@ -134,6 +134,20 @@ public sealed class GamePatchesTests : IDisposable
         Assert.DoesNotContain(GamePatches.Options(first, Paths, _folder.Path, new AppSettings()), o => o.Name.StartsWith("gamecube"));
     }
 
+    [Fact]
+    public void A_packed_disc_has_patches_once_it_is_unpacked()
+    {
+        string codes = Directory.CreateDirectory(Path.Combine(_folder.Path, "dolphin", "GameSettings")).FullName;
+        File.WriteAllText(Path.Combine(codes, "GZZE01.ini"), "[Gecko]\n$60 FPS\n04000000 1\n");
+        var game = GameCube("GZZE01", 0);
+        string packed = Path.Combine(_folder.Path, "packed.zip");
+        using (var zip = ZipFile.Open(packed, ZipArchiveMode.Create)) zip.CreateEntryFromFile(game.Path, "disc.iso");
+        game = game with { Path = packed };
+        Assert.Equal(new GamePatches(null, null, Packed: true), GamePatches.For(game, Paths, _folder.Path));
+        PackedGames.Ready(packed, game.System, game.Id, Paths.Cache);
+        Assert.Equal(new GamePatches(null, new("Gecko:60 FPS")), GamePatches.For(game, Paths, _folder.Path));
+    }
+
     private sealed class Server(byte[]? answer) : HttpMessageHandler
     {
         public int Asked;

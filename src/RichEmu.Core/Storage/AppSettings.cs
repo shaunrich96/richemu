@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 namespace RichEmu.Core.Storage;
 
 public enum ScaleMode { Fit, WholePixels, Stretch }
+/// <summary>How the games on a shelf are sorted.</summary>
+public enum GameOrder { Title, RecentlyPlayed, RecentlyAdded, MostPlayed, Released, Console }
 
 /// <summary>Makes the picture look like an old television's.</summary>
 public enum ScreenFilter { Off, Scanlines, Crt, CurvedCrt }
@@ -67,6 +69,8 @@ public sealed record AppSettings
             Scale = game.Scale ?? Scale, Smooth = game.Smooth ?? Smooth, Filter = game.Filter ?? Filter, SnesAccurate = game.SnesAccurate ?? SnesAccurate,
             Widescreen = game.Widescreen ?? Widescreen, SixtyFps = game.SixtyFps ?? SixtyFps, HdTextures = game.HdTextures ?? HdTextures,
         };
+
+    public GameOrder LibraryOrder { get; init; } = GameOrder.Title;
 
     public static AppSettings Load(string path)
     {
