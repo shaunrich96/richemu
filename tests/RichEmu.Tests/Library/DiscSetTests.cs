@@ -21,7 +21,7 @@ public sealed class DiscSetTests : IDisposable
     private string Put(string name, string serial)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_folder.Path, name))!);
-        return _folder.File(name, Disc(serial));
+        return Path.GetFullPath(_folder.File(name, Disc(serial))); // Windows has its own way to separate folders
     }
 
     private static IReadOnlyList<Disc> Find(string path, params Game[] library) => DiscSet.Find(path, RomIdentifier.Identify(path)!.Id, library);
