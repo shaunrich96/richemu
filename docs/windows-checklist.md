@@ -10,7 +10,7 @@ These need your PC, your controller or your account, so they could not be done w
    PS Vita: with an empty BIOS folder, starting a game offers to download the system software from Sony; choose that and check that the game starts afterwards. The first start of a game takes longer, because both are unpacked.
    PlayStation 2: with an empty BIOS folder, starting a game offers OpenPS2BIOS; choose it and check that the game starts. Then add the BIOS of your PlayStation 2 in Settings > Set up BIOS files and check that the page names it.
    PlayStation 3: as for PS Vita, let RichEMU download the system software from Sony. The first start unpacks it, and the first start of each game can take several minutes while its program is translated; the screen shows how far it is.
-5. Hold View + Menu for half a second to pause. Open Controls and remap a button.
+5. Press View + Menu together to pause, and again to carry on. Open Controls and remap a button.
 6. In Controls, press L4 and R4 and see whether "Pressed now" shows anything new.
 7. Unplug the controller during a game. It should pause, then carry on when plugged back in.
 8. Play a Nintendo 64 game with rumble.

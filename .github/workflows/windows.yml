@@ -275,7 +275,7 @@ jobs:
           for try in 1 2 3 4; do
             for rom in Nes.nes Snes.sfc Genesis.md GameBoyColor.gbc Gba.gba Ds.nds Ps1.bin; do
               name=${rom%.*}
-              export RICHEMU_TEST_SCRIPT="1500:expect game; 1600:shot shots/$name-game.png; 2000:down button:Back; 2000:down button:Start; 3200:up button:Back; 3200:up button:Start; 3600:shot shots/$name-pause.png; 3700:expect menu; 3800:down button:South; 4000:up button:South; 4600:expect game; 4700:quit"
+              export RICHEMU_TEST_SCRIPT="1500:expect game; 1600:shot shots/$name-game.png; 2500:down button:Back; 2500:down button:Start; 3200:up button:Back; 3200:up button:Start; 3600:shot shots/$name-pause.png; 3700:expect menu; 3800:down button:Back; 3800:down button:Start; 4300:expect game; 4400:up button:Back; 4400:up button:Start; 4600:expect game; 4700:quit"
               timeout 60 "$app" --play-file roms/$rom --windowed 2> result.txt || { failed=1; echo "FAILED, try $try"; }
               echo "$name $try: $(tail -1 result.txt)"
               # Must hold full speed even here, where the processor also does the graphics card's work.
