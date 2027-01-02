@@ -101,14 +101,33 @@ public sealed partial class LibraryWindow
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             Head("Console BIOS files"),
-            Note("Xbox games need two files from a real Xbox: its boot ROM (512 bytes) and its BIOS (256 KB, 512 KB or 1 MB). Put both in a folder named xbox inside the BIOS folder. PS Vita and PlayStation 3 games need the console's system software. RichEMU offers to download it from Sony when you first start such a game, or you can put your own copy (PSVUPDAT.PUP or PS3UPDAT.PUP) in the BIOS folder. PlayStation 2 games need the BIOS of a real PlayStation 2, usually one file of 4 MB; put it in the BIOS folder. No other console needs any, because RichEMU has replacements built in. If a Sega Saturn, PlayStation or Dreamcast game doesn't work well, a BIOS file from the real console may help. Put it in the BIOS folder. A Saturn one needs the word saturn in its name, and a Dreamcast one must be named dc_boot.bin."),
-            Flat("plain", "Open the BIOS folder", OpenBiosFolder),
+            Note("Xbox games need two files from a real Xbox: its boot ROM (512 bytes) and its BIOS (256 KB, 512 KB or 1 MB). Put both in a folder named xbox inside the BIOS folder. PS Vita and PlayStation 3 games need the console's system software. RichEMU offers to download it from Sony when you first start such a game, or you can add your own copy (PSVUPDAT.PUP or PS3UPDAT.PUP) with the button below. PlayStation 2 games need the BIOS of a real PlayStation 2, usually one file of 4 MB; put it in the BIOS folder. No other console needs any, because RichEMU has replacements built in. If a Sega Saturn, PlayStation or Dreamcast game doesn't work well, a BIOS file from the real console may help. Put it in the BIOS folder. A Saturn one needs the word saturn in its name, and a Dreamcast one must be named dc_boot.bin."),
+            .. FirmwareFiles.Installed(_paths.Bios).Select(f => (Control)Note($"Added for {f.Console}: {f.Name}")),
+            Flat("play", "Add PS Vita or PlayStation 3 update files", () => AddFirmware(ShowSettings)), Flat("plain", "Open the BIOS folder", OpenBiosFolder),
             .. DiscordPresence.Available ? [Head("Discord"), Choice("Show the game I'm playing on my Discord profile", [("Yes", true), ("No", false)], settings.ShowOnDiscord, v => Keep(s => s with { ShowOnDiscord = v })),
                 Note("The Discord app has to be open on this computer. A change counts from the next game you start.")] : Array.Empty<Control>(),
             Head("Playing together"), NameField(),
             Head("Updates"), UpdatePanel(settings.AutoUpdate, v => Keep(s => s with { AutoUpdate = v })),
             Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay),
         ]);
+    }
+
+    private async void AddFirmware(Action then)
+    {
+        var chosen = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose the update files (.PUP)", AllowMultiple = true, FileTypeFilter = [new FilePickerFileType("Update files") { Patterns = ["*.PUP", "*.pup"] }] });
+        string[] files = [.. chosen.Select(f => f.TryGetLocalPath()).OfType<string>()];
+        if (files.Length == 0) return;
+        Say("Copying the files");
+        string result;
+        try
+        {
+            var added = await Task.Run(() => files.Select(f => (Name: Path.GetFileName(f), Console: FirmwareFiles.Add(f, _paths.Bios))).ToList());
+            var unknown = added.Where(f => f.Console is null).Select(f => f.Name).ToList();
+            result = unknown.Count > 0 ? $"{string.Join(", ", unknown)} isn't a PS Vita or PlayStation 3 update file" : $"Added. The next {added[0].Console} game you start sets it up";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { result = "The files could not be copied. The drive may be full"; }
+        if (_overlay.IsVisible) then();
+        SayBriefly(result);
     }
 
     private void OpenBiosFolder()

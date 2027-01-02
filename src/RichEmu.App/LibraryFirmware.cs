@@ -40,7 +40,7 @@ public sealed partial class LibraryWindow
             fetch.Focus(Avalonia.Input.NavigationMethod.Directional);
         });
         OpenOverlay($"{console} system software", text, terms, fetch,
-            Flat("plain", "I have the file: open the BIOS folder", OpenBiosFolder),
+            Flat("plain", "I have the file: choose it", () => AddFirmware(() => { CloseOverlay(); Play(game); })),
             Flat("plain", "Play without it, for homemade games", () => { _fetchingFirmware?.Cancel(); CloseOverlay(); Start(game); }),
             Flat("plain", "Cancel", () => { _fetchingFirmware?.Cancel(); CloseOverlay(); }));
         return true;

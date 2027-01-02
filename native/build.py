@@ -152,6 +152,12 @@ def build_xemu(extra):
     file = "richemu_xemu.dll" if RID.startswith("win") else "librichemu_xemu.so"
     run("ninja", *(["-k0"] if os.environ.get("RICHEMU_KEEP_GOING") else []), f"-j{JOBS}", file, cwd=out)
     dist = publish(out, "richemu_xemu")
+    if RID.startswith("win"):  # so that tools/crash_report.py can name the function that crashed
+        prefix, names = os.environ.get("CROSSPREFIX", ""), ROOT / "build/native/symbols/richemu_xemu.txt"
+        names.parent.mkdir(parents=True, exist_ok=True)
+        header = subprocess.check_output([prefix + "objdump", "-p", str(dist / file)], text=True)
+        base = next(line.split()[1] for line in header.splitlines() if line.startswith("ImageBase"))
+        names.write_text(f"base {base}\n" + subprocess.check_output([prefix + "nm", "-n", str(dist / file)], text=True))
     run(os.environ.get("CROSSPREFIX", "") + "strip", dist / file)
     if not (dist / "resources/xemu/xbox_hdd.qcow2").exists():
         zipfile.ZipFile(io.BytesIO(download(*XBOX_DISK))).extract("xbox_hdd.qcow2", dist / "resources/xemu")
