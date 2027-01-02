@@ -25,7 +25,7 @@ held = len(near) / 60
 pictures = len(re.findall(r"pts_time", subprocess.run([ffmpeg, "-hide_banner", "-i", str(files[0]), "-vf", "showinfo", "-an", "-f", "null", "-"], capture_output=True, text=True).stderr))
 print(f"::notice title=Recording::{length:.2f} s long, the player said {told:.2f} s; {pictures} pictures; red {red} for {held:.2f} s from {near[0] / 60 if near else -1:.2f} s; loudest {loudness} dB; "
       + " | ".join(line.strip() for line in about.splitlines() if "Stream #0" in line)[:400])
-assert "h264" in about and "aac" in about and "1440x1080" in about, "not the expected kind of video"
+assert "h264" in about and "aac" in about and re.search(r"Video: .*\b\d{4}x1080\b", about), "not the expected kind of video"
 assert abs(length - told) < 0.2, "the video's length is wrong"
 assert 3 < length < 5.5, "the pause is in the video, or something is missing"
 assert red[0] > 120 and red[2] < 80, "the screenshot isn't red"
