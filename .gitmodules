@@ -34,3 +34,11 @@
 	path = third_party/dolphin
 	url = https://github.com/dolphin-emu/dolphin
 	shallow = true
+[submodule "third_party/xemu"]
+	path = third_party/xemu
+	url = https://github.com/xemu-project/xemu
+	shallow = true
+[submodule "third_party/vita3k"]
+	path = third_party/vita3k
+	url = https://github.com/Vita3K/Vita3K
+	shallow = true

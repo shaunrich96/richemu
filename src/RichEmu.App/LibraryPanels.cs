@@ -92,19 +92,40 @@ public sealed partial class LibraryWindow
             Choice("PSP detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x", 4)], settings.PspScale, v => Keep(s => s with { PspScale = v })),
             Choice("Dreamcast detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.DreamcastScale, v => Keep(s => s with { DreamcastScale = v })),
             Choice("GameCube detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.GameCubeScale, v => Keep(s => s with { GameCubeScale = v })),
+            Choice("Xbox detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.XboxScale, v => Keep(s => s with { XboxScale = v })),
+            Choice("PS Vita detail", [("Original", 1), ("2x", 2), ("3x", 3), ("4x, needs a strong graphics card", 4)], settings.VitaScale, v => Keep(s => s with { VitaScale = v })),
             Choice("SNES picture", [("Standard", false), ("Extra accurate, needs a fast computer", true)], settings.SnesAccurate, v => Keep(s => s with { SnesAccurate = v })),
             Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             Head("Console BIOS files"),
-            Note("No console needs these: RichEMU has replacements built in. If a Sega Saturn, PlayStation or Dreamcast game doesn't work well, a BIOS file from the real console may help. Put it in the BIOS folder. A Saturn one needs the word saturn in its name, and a Dreamcast one must be named dc_boot.bin."),
-            Flat("plain", "Open the BIOS folder", OpenBiosFolder),
+            Note("Xbox games need two files from a real Xbox: its boot ROM (512 bytes) and its BIOS (256 KB, 512 KB or 1 MB). Put both in a folder named xbox inside the BIOS folder. PS Vita games need Sony's update files, PSVUPDAT.PUP and the font package PSP2UPDAT.PUP, which Sony offers on its website. Add them with the button below. No other console needs any, because RichEMU has replacements built in. If a Sega Saturn, PlayStation or Dreamcast game doesn't work well, a BIOS file from the real console may help. Put it in the BIOS folder. A Saturn one needs the word saturn in its name, and a Dreamcast one must be named dc_boot.bin."),
+            .. FirmwareFiles.Installed(_paths.Bios).Select(f => (Control)Note($"Added for {f.Console}: {f.Name}")),
+            Flat("play", "Add PS Vita update files", AddFirmware), Flat("plain", "Open the BIOS folder", OpenBiosFolder),
             .. DiscordPresence.Available ? [Head("Discord"), Choice("Show the game I'm playing on my Discord profile", [("Yes", true), ("No", false)], settings.ShowOnDiscord, v => Keep(s => s with { ShowOnDiscord = v })),
                 Note("The Discord app has to be open on this computer. A change counts from the next game you start.")] : Array.Empty<Control>(),
             Head("Playing together"), NameField(),
             Head("Updates"), UpdatePanel(settings.AutoUpdate, v => Keep(s => s with { AutoUpdate = v })),
             Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay),
         ]);
+    }
+
+    private async void AddFirmware()
+    {
+        var chosen = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose the update files (.PUP)", AllowMultiple = true, FileTypeFilter = [new FilePickerFileType("Update files") { Patterns = ["*.PUP", "*.pup"] }] });
+        string[] files = [.. chosen.Select(f => f.TryGetLocalPath()).OfType<string>()];
+        if (files.Length == 0) return;
+        Say("Copying the files");
+        string result;
+        try
+        {
+            var added = await Task.Run(() => files.Select(f => (Name: Path.GetFileName(f), Console: FirmwareFiles.Add(f, _paths.Bios))).ToList());
+            var unknown = added.Where(f => f.Console is null).Select(f => f.Name).ToList();
+            result = unknown.Count > 0 ? $"{string.Join(", ", unknown)} isn't a PS Vita update file" : "Added. The next PS Vita game you start sets it up";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { result = "The files could not be copied. The drive may be full"; }
+        if (_overlay.IsVisible) ShowSettings();
+        SayBriefly(result);
     }
 
     private void OpenBiosFolder()
@@ -119,7 +140,7 @@ public sealed partial class LibraryWindow
 
     private static string Credits => $"""
         RichEMU {Program.Version}
-        NES, SNES, Genesis and Nintendo 64 games run on ares (ISC license). PSP games run on PPSSPP (GPL 2.0 or later), Game Boy, Game Boy Color and Game Boy Advance games on mGBA (MPL 2.0), DS games on melonDS (GPL 3.0 or later), PlayStation games on PCSX-ReARMed (GPL 2.0 or later), Saturn games on Ymir (GPL 3.0), Dreamcast games on Flycast (GPL 2.0 or later) and GameCube games on Dolphin (GPL 2.0 or later). RichEMU as a whole is under the GPL, version 3, and its source code must be offered to anyone you give it to.
+        NES, SNES, Genesis and Nintendo 64 games run on ares (ISC license). PSP games run on PPSSPP (GPL 2.0 or later), Game Boy, Game Boy Color and Game Boy Advance games on mGBA (MPL 2.0), DS games on melonDS (GPL 3.0 or later), PlayStation games on PCSX-ReARMed (GPL 2.0 or later), Saturn games on Ymir (GPL 3.0), Dreamcast games on Flycast (GPL 2.0 or later), GameCube games on Dolphin (GPL 2.0 or later), Xbox games on xemu (GPL 2.0) and PS Vita games on Vita3K (GPL 2.0 or later). RichEMU as a whole is under the GPL, version 3, and its source code must be offered to anyone you give it to.
         Playing together uses LiteNetLib (MIT license).
         Trophies by RetroAchievements (rcheevos, MIT license).
         Game names and details from libretro-database (CC BY-SA 4.0), artwork from the libretro thumbnails project, descriptions from Wikipedia (CC BY-SA 4.0).

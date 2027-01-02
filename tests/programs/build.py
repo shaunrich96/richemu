@@ -3,7 +3,7 @@
 
 On Ubuntu: apt install gcc-arm-none-eabi gcc-mipsel-linux-gnu gcc-sh4-linux-gnu gcc-powerpc-linux-gnu mame-tools
 """
-import struct, subprocess, sys, tempfile
+import io, struct, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "native/ymir/bios"))
@@ -109,6 +109,34 @@ def ps1():
                    b"PLAYSTATION", b"RICHEMU", boot=bytes(4 * 2048) + license), 2)
 
 
+def xbox_bios():
+    """Takes the place of the console's BIOS. Nothing in the disc image runs; the program only reads from it."""
+    code = compile("x86_64-linux-gnu", "xbox", ["xbox.c"], 0x100000, "-m32", "-march=pentium3", "-mno-sse", "-mno-mmx", "-fno-pic", "-no-pie", "-fno-stack-protector", "-fcf-protection=none", "-fno-asynchronous-unwind-tables", "-Wl,--defsym=_start=main")
+    boot = TEMP / "xboot"
+    subprocess.run(["x86_64-linux-gnu-as", "--32", HERE / "xbox.s", "-o", f"{boot}.o"], check=True)
+    subprocess.run(["x86_64-linux-gnu-objcopy", "-O", "binary", "-j", ".boot", f"{boot}.o", f"{boot}.bin"], check=True)
+    return code.ljust(0x3FF00, b"\xff") + Path(f"{boot}.bin").read_bytes()
+
+
+def xbox(drawing):
+    """A disc as extract-xiso makes them, with a default.xbe that only says which game it is."""
+    sectors = [bytes(2048)] * 40
+    mark = b"MICROSOFT*XBOX*MEDIA"
+    sectors[32] = (mark + struct.pack("<2I", 35, 2048) + bytes(2048 - 48 + 0)).ljust(2048 - 20, b"\0")[:2048 - 20] + mark
+    sectors[33] = drawing.ljust(2048, b"\0")
+    name = b"default.xbe"
+    sectors[35] = (struct.pack("<2H2I2B", 0, 0, 36, 4096, 0x80, len(name)) + name).ljust(2048, b"\xff")
+    head = bytearray(4096)
+    head[0:4] = b"XBEH"
+    struct.pack_into("<I", head, 0x104, 0x10000)
+    struct.pack_into("<I", head, 0x118, 0x10000 + 0x200)
+    struct.pack_into("<3I", head, 0x200, 0x1D0, 0, 0x52540001)
+    title = "RICHEMU TEST".encode("utf-16-le")
+    head[0x20C:0x20C + len(title)] = title
+    sectors[36], sectors[37] = bytes(head[:2048]), bytes(head[2048:])
+    return b"".join(sectors)
+
+
 def saturn_bios():
     """Only its used beginning; the tests fill it up to the size of a real BIOS."""
     return saturn_program(HERE / "saturn.c", 0, "-DBIOS")
@@ -159,7 +187,47 @@ def gamecube():
     return disc + code
 
 
-PROGRAMS = {"GameCube.iso": gamecube, "Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
+def vita():
+    """An installable package: the program, as an ELF file with one part, and what it is called."""
+    parts = {"code": (0x81000000, 5), "data": (0x81100000, 6)}
+    script = TEMP / "vita.ld"
+    script.write_text("""SECTIONS {
+        . = 0x81000000; .code : { *(.start) *(.nids) *(.entries) *(.stubs) *(.text*) *(.rodata*) }
+        . = 0x81100000; .data : { *(.facts) *(.data*) *(.bss*) } /DISCARD/ : { *(*) } }""")
+    flags = "-mcpu=cortex-a9", "-mthumb", "-mfloat-abi=soft", "-Os", "-ffreestanding", "-nostdlib", "-static", "-Wl,--build-id=none"
+    subprocess.run(["arm-none-eabi-gcc", *flags, "-T", script, "-e", "main", "-o", TEMP / "vita.elf", HERE / "vita.s", HERE / "vita.c", "-lgcc"], check=True)
+    table = where = content = b""
+    for name, (address, rights) in parts.items():
+        subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", "-j", f".{name}", "--set-section-flags", f".{name}=alloc,load,contents", TEMP / "vita.elf", TEMP / "vita.bin"], check=True)
+        data = (TEMP / "vita.bin").read_bytes()
+        table += struct.pack("<8I", 1, 0, address, 0, len(data), len(data), rights, 0x1000)
+        where += struct.pack("<4Q", 0x1000 + len(content), len(data), 1, 2)
+        content += data + bytes(-len(data) % 16)
+    about = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\1\1\1", 0xFE00, 40, 1, 0, 52, 0, 0x05000000, 52, 32, len(parts), 0, 0, 0)
+    # The console's own wrapping around the ELF file, which may be left unencrypted.
+    program = struct.pack("<4sIHHI14Q", b"SCE\0", 3, 0xC0, 1, 0x600, 0x1000, len(content), 0x1000 + len(content), 0, 4, 0x80, 0xA0, 0xE0, 0, 0x120, 0x160, 0x170, 0, 0)
+    program += struct.pack("<QIIQQ", 0x2F00000000000001, 0, 8, 1 << 48, 0)
+    program = program.ljust(0xA0, b"\0") + about
+    program = program.ljust(0xE0, b"\0") + table + where + struct.pack("<4I", 1, 0, 16, 0)
+    program = program.ljust(0x1000, b"\0") + content
+    facts = {"APP_VER": "01.00", "ATTRIBUTE": 0, "CATEGORY": "gd", "CONTENT_ID": "", "PARENTAL_LEVEL": 1, "STITLE": "RichEMU test", "TITLE": "RichEMU test", "TITLE_ID": "RICH00001", "VERSION": "01.00"}
+    keys, data, entries = b"", b"", b""
+    for name, value in facts.items():
+        raw = struct.pack("<I", value) if isinstance(value, int) else value.encode() + b"\0"
+        room = len(raw) + 3 & ~3
+        entries += struct.pack("<HHIII", len(keys), 0x404 if isinstance(value, int) else 0x204, len(raw), room, len(data))
+        keys, data = keys + name.encode() + b"\0", data + raw.ljust(room, b"\0")
+    keys += bytes(-len(keys) % 4)
+    start = 20 + len(entries)
+    sfo = struct.pack("<4sIIII", b"\0PSF", 0x101, start, start + len(keys), len(facts)) + entries + keys + data
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as files:
+        for name, content in {"eboot.bin": program, "sce_sys/param.sfo": sfo}.items():
+            files.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), content, zipfile.ZIP_DEFLATED)
+    return package.getvalue()
+
+
+PROGRAMS = {"Vita.vpk": vita, "XboxBios.bin": xbox_bios, "Xbox.iso": lambda: xbox(b"CPU "), "XboxGpu.iso": lambda: xbox(b"GPU "), "GameCube.iso": gamecube, "Dreamcast.chd": dreamcast, "SaturnBios.bin": saturn_bios, "Saturn.iso": saturn, "Ps1.bin": ps1, "Gba.gba": gba, "Ds.nds": ds}
 for name, build in PROGRAMS.items():
     if sys.argv[1:] and name not in sys.argv[1:]:
         continue

@@ -78,6 +78,9 @@ public sealed unsafe partial class PlayerHost : IDisposable
         core.SetOption("psp_scale", _settings.PspScale.ToString());
         core.SetOption("dreamcast_scale", _settings.DreamcastScale.ToString());
         core.SetOption("gamecube_scale", _settings.GameCubeScale.ToString());
+        core.SetOption("xbox_scale", _settings.XboxScale.ToString());
+        core.SetOption("vita_scale", _settings.VitaScale.ToString());
+        core.SetOption("game", _game.Id); // an Xbox keeps saves on its hard disk, and every game gets its own; a PS Vita remembers what it installed
         core.SetOption("gamecube_dual_core", "1"); // one game at a time, so it may use more of the processor
         core.SetOption("snes_accurate", options.SnesAccurate ? "true" : "false");
         core.SetOption("genesis_pad", options.GenesisSixButtons ? "6" : "3");
@@ -159,6 +162,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     private void HandleTouch(in SDL_Event e)
     {
+        if (_game.System.HasTouchScreen() && HandleMouse(e)) return;
         if (e.Type is not (SDL_EventType.SDL_EVENT_FINGER_DOWN or SDL_EventType.SDL_EVENT_FINGER_MOTION or SDL_EventType.SDL_EVENT_FINGER_UP or SDL_EventType.SDL_EVENT_FINGER_CANCELED)) return;
         ulong finger = (ulong)e.tfinger.fingerID;
         int width, height;
@@ -169,6 +173,23 @@ public sealed unsafe partial class PlayerHost : IDisposable
             case SDL_EventType.SDL_EVENT_FINGER_DOWN: if (!_menu.IsOpen && !_controls.Waiting) _touch.Down(finger, x, y); break;
             case SDL_EventType.SDL_EVENT_FINGER_MOTION: _touch.Move(finger, x, y); break;
             default: _touch.Up(finger); break;
+        }
+    }
+
+    /// <summary>A mouse stands in for a finger on consoles with a touchscreen, for computers that have none.</summary>
+    private bool HandleMouse(in SDL_Event e)
+    {
+        const ulong mouse = ulong.MaxValue;
+        float density = SDL_GetWindowPixelDensity(_window);
+        switch (e.Type)
+        {
+            // SDL also reports every touch as a mouse, which HandleTouch has already seen.
+            case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN when e.button.which != SDL_TOUCH_MOUSEID && e.button.button == 1:
+                if (!_menu.IsOpen && !_controls.Waiting) _touch.Down(mouse, e.button.x * density, e.button.y * density);
+                return true;
+            case SDL_EventType.SDL_EVENT_MOUSE_MOTION when e.motion.which != SDL_TOUCH_MOUSEID: _touch.Move(mouse, e.motion.x * density, e.motion.y * density); return true;
+            case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP when e.button.which != SDL_TOUCH_MOUSEID && e.button.button == 1: _touch.Up(mouse); return true;
+            default: return false;
         }
     }
 
@@ -205,7 +226,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _renderer = _window == null ? null : SDL_CreateRenderer(_window, (byte*)null);
         if (_renderer == null) throw new EmulationException("The game window could not be opened. " + SDL_GetError());
         SDL_SetRenderVSync(_renderer, 1);
-        if (!_request.Windowed) SDL_HideCursor();
+        if (!_request.Windowed && !_game.System.HasTouchScreen()) SDL_HideCursor();
         SDL_DisableScreenSaver();
 
         var format = new SDL_AudioSpec { format = SDL_AudioFormat.SDL_AUDIO_S16LE, channels = 2, freq = _core.SampleRate };

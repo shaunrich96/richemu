@@ -1,0 +1,6 @@
+{
+  global: rich_api_version; rich_last_error; rich_set_option; rich_load; rich_unload; rich_reset; rich_run_frame; rich_status;
+    rich_frame_rate; rich_sample_rate; rich_get_video; rich_read_audio; rich_set_button; rich_set_stick; rich_set_axis;
+    rich_set_pointer; rich_get_rumble; rich_get_state; rich_get_save; rich_set_state; rich_read_memory;
+  local: *;
+};

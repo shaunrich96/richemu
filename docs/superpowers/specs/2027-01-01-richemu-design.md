@@ -33,10 +33,16 @@ One Windows app that holds a person's NES, SNES, N64, PSP and Genesis games and 
 | Saturn | Ymir 0.4.3 (GPL 3.0), with a BIOS of our own (`native/ymir/bios`) | .cue .chd .iso |
 | Dreamcast | Flycast 2.7 (GPL 2.0 or later), needs Vulkan | .gdi .cdi .chd .cue |
 | GameCube | Dolphin 2612 (GPL 2.0 or later), Vulkan or Direct3D 11 | .iso .gcm .rvz .gcz .ciso |
+| Xbox | xemu 0.8.141 (GPL 2.0), needs Vulkan and the console's boot ROM and BIOS | .iso .xiso |
+| PS Vita | Vita3K, commit 22790fd (GPL 2.0 or later), needs Vulkan and, for games that were sold, Sony's firmware | .vpk .zip |
 
-The last seven systems were added after the first version. All engines are pinned git submodules. Each is wrapped in a small native library of ours with the same plain C interface, `richemu_core.h`, so the C# side has one engine host. Changes to upstream code are kept as small patch files in `native/patches`.
+The systems from Game Boy on were added after the first version. All engines are pinned git submodules. Each is wrapped in a small native library of ours with the same plain C interface, `richemu_core.h`, so the C# side has one engine host. Changes to upstream code are kept as small patch files in `native/patches`.
 
-N64 uses ares's Vulkan renderer and needs current graphics drivers. ares calls its N64 support experimental in places, so some games will have problems. No console needs a BIOS file: where the engine has no replacement for it, RichEMU brings one (the Saturn). People can still supply the real one. Engines added later draw without a window of their own and copy each picture to memory, like the first two.
+N64 uses ares's Vulkan renderer and needs current graphics drivers. ares calls its N64 support experimental in places, so some games will have problems. Only the Xbox and the PS Vita need files from their makers: no free replacement for them runs their games. For the others, where the engine has no replacement for it, RichEMU brings one (the Saturn). People can still supply the real one. Engines added later draw without a window of their own and copy each picture to memory, like the first two.
+
+xemu is a whole computer emulator (QEMU) with a program around it. `native/xemu/machine.c` takes the place of that program, so the Xbox runs on threads inside RichEMU's process. It can only be set up once per process, which is enough because every game gets a process of its own. Each game has its own copy of an empty Xbox disk in the engine data folder, where it keeps its saves.
+
+Vita3K's window and settings program are left out, and its picture is read back from Vulkan instead of being shown. The console's clock waits for RichEMU to ask for each frame. Sony's update files are unpacked into the engine data folder the first time and again when they change; each game is installed there once. Vita3K can't save the state of a running game, so RichEMU hides save states for it. The left mouse button and touchscreens act as a finger on the front; holding L2 moves it to the back.
 
 Because PPSSPP is GPL, anyone who is given the app must also be able to get its source.
 

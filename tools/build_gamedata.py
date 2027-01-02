@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns libretro-database .dat files into the small tables RichEMU ships.
 
-usage: build_gamedata.py <folder with the metadat subfolders>
+usage: build_gamedata.py <folder with the metadat subfolders> [system ...]
 Output rows: keys (CRCs, or serials for discs; space separated), name, region, developer, publisher, genre, date, players.
 """
 import gzip, re, sys
@@ -13,6 +13,7 @@ SYSTEMS = {
     "genesis": "Sega - Mega Drive - Genesis", "n64": "Nintendo - Nintendo 64", "psp": "Sony - PlayStation Portable",
     "gameboy": "Nintendo - Game Boy", "gameboycolor": "Nintendo - Game Boy Color", "gba": "Nintendo - Game Boy Advance", "ds": "Nintendo - Nintendo DS",
     "ps1": "Sony - PlayStation", "saturn": "Sega - Saturn", "dreamcast": "Sega - Dreamcast", "gamecube": "Nintendo - GameCube", "xbox": "Microsoft - Xbox",
+    "vita": "Sony - PlayStation Vita",
 }
 FIELDS = {"developer": "developer", "publisher": "publisher", "genre": "genre",
           "releaseyear": "releaseyear", "releasemonth": "releasemonth", "maxusers": "users"}
@@ -31,8 +32,9 @@ def quoted(block, key):
     return found.group(1).strip() if found else ""
 
 
+ADDED = re.compile(r"\([^()]*(DLC|Theme|Avatar|Unlock Key|Soundtrack|Update|Song Addons|Alternate Color)\b[^()]*\)|\(DLC")
 # Discs are far too big to checksum, so they are found by the serial number that the disc itself carries.
-DISCS = {"psp", "ps1", "saturn", "dreamcast", "gamecube", "xbox"}
+DISCS = {"psp", "ps1", "saturn", "dreamcast", "gamecube", "xbox", "vita"}
 
 
 def own_serials(short, block):
@@ -42,7 +44,7 @@ def own_serials(short, block):
         return {s for s in found if re.fullmatch(r"[A-Z0-9]{4}", s)}
     if short == "gamecube":
         return {m[1] for s in found if (m := re.search(r"DOL-([A-Z0-9]{4})", s))}
-    if short == "ps1":
+    if short in ("ps1", "vita"):
         return {m[1] + m[2] for s in found if (m := re.match(r"([A-Z]{4})-?(\d{5})", s.upper()))}
     if short == "xbox":
         return {m[1] + m[2] for s in found if (m := re.match(r"([A-Z0-9]{2})-?(\d{3})", s.upper()))}
@@ -58,6 +60,8 @@ def keys_of(block, psp):
 
 
 for short, name in SYSTEMS.items():
+    if sys.argv[2:] and short not in sys.argv[2:]:
+        continue
     psp, games = short in DISCS, defaultdict(set)
     region = {}
     for folder in ("no-intro", "redump"):
@@ -95,6 +99,8 @@ for short, name in SYSTEMS.items():
             title, region = row.split("\t")[1:3]
             where = 0 if "USA" in region else 1 if "Europe" in region or "World" in region else 2 if "Japan" in region else 3
             return (bool(re.search(r"\((Demo|Beta|Proto|Sample|Kiosk)", title)), where, title) if short in DISCS - {"psp"} or short == "ds" else row
+        if short == "vita":  # its list is mostly things to add to a game, under the game's own number
+            rows = [r for r in rows if not ADDED.search(r.split("\t")[1])]
         rows.sort(key=rank)
         out.write(("\n".join(rows) + "\n").encode())
     have = sum(1 for r in rows if r.split("\t")[4])

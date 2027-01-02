@@ -9,7 +9,7 @@ namespace RichEmu.Library;
 /// <summary>Works out which console a disc is for, and which game it is, from what the disc says about itself.</summary>
 public static partial class DiscIdentifier
 {
-    private static readonly HashSet<string> Types = new([".iso", ".cue", ".chd", ".gdi", ".cdi", ".bin", ".gcm", ".rvz", ".gcz", ".wia", ".ciso", ".pbp"], StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> Types = new([".iso", ".cue", ".chd", ".gdi", ".cdi", ".bin", ".gcm", ".rvz", ".gcz", ".wia", ".ciso", ".pbp", ".xiso"], StringComparer.OrdinalIgnoreCase);
 
     public static bool IsCartridge(this SystemId system) => system is SystemId.Nes or SystemId.Snes or SystemId.Genesis or SystemId.N64
         or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds;
@@ -41,11 +41,48 @@ public static partial class DiscIdentifier
                 case ".pbp": return Eboot(file);
             }
             if (type is ".iso" or ".gcm" && GameCube(Head(file, 0, 0x80)) is { } found) return found;
+            if (type is ".iso" or ".xiso" && Xbox(file) is { } xbox) return xbox;
+            if (type == ".xiso") return null;
             foreach (var track in DiscImage.DataTracks(path))
                 using (track)
                     if (FromTrack(track) is { } disc) return disc;
         }
         catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException) { }
+        return null;
+    }
+
+    private const long XboxPart = 0x18300000; // where the game part starts on a whole disc
+
+    private static bool IsXbox(Stream file, long start) => file.Length >= start + 0x10800 && DiscImage.ReadAt(file, start + 0x10000, 20).AsSpan().SequenceEqual("MICROSOFT*XBOX*MEDIA"u8);
+
+    private static RomIdentity? Xbox(Stream file)
+    {
+        long start = IsXbox(file, 0) ? 0 : IsXbox(file, XboxPart) ? XboxPart : -1;
+        if (start < 0) return null;
+        uint U32(byte[] data, int at) => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(at));
+        var info = DiscImage.ReadAt(file, start + 0x10014, 8);
+        var folder = DiscImage.ReadAt(file, start + U32(info, 0) * 2048L, (int)Math.Min(U32(info, 4), 1 << 20));
+        // The folder is a tree; every file's place in it is a multiple of 4 from the start.
+        for (int at = 0; at + 14 < folder.Length;)
+        {
+            int length = folder[at + 13];
+            if (length is 0 or 255 || at + 14 + length > folder.Length) { at += 4; continue; }
+            if (Encoding.ASCII.GetString(folder, at + 14, length).Equals("default.xbe", StringComparison.OrdinalIgnoreCase))
+            {
+                long program = start + U32(folder, at + 4) * 2048L;
+                var head = DiscImage.ReadAt(file, program, 0x180);
+                if (!head.AsSpan(0, 4).SequenceEqual("XBEH"u8)) return null;
+                var certificate = DiscImage.ReadAt(file, program + U32(head, 0x118) - U32(head, 0x104), 0x5C);
+                uint number = U32(certificate, 8);
+                string title = Encoding.Unicode.GetString(certificate, 12, 80).TrimEnd('\0', ' ');
+                // The number is the maker's two letters and a serial number, as on the disc: 0x4D530004 is MS004.
+                char a = (char)(number >> 24), b = (char)(number >> 16 & 0xFF);
+                string code = char.IsAsciiLetterOrDigit(a) && char.IsAsciiLetterOrDigit(b) ? $"{a}{b}{number & 0xFFFF:000}" : "";
+                string id = number != 0 ? $"xbox-{number:x8}" : RomIdentifier.MakeId(SystemId.Xbox, certificate);
+                return new RomIdentity(SystemId.Xbox, id, code.Length > 0 ? [code] : [], title.Length > 0 ? title : null, null);
+            }
+            at += (14 + length + 3) & ~3;
+        }
         return null;
     }
 

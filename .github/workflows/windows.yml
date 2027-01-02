@@ -11,18 +11,21 @@ permissions:
   contents: read
 jobs:
   engine:
-    runs-on: windows-latest
+    # Visual Studio 2026 puts AVX instructions in Vita3K that older processors lack, so its own builds stay on 2022 too.
+    runs-on: ${{ matrix.name == 'vita3k' && 'windows-2022' || 'windows-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        name: [ares, ppsspp, mgba, melonds, pcsx, ymir, flycast, dolphin, achievements]
+        name: [ares, ppsspp, mgba, melonds, pcsx, ymir, flycast, dolphin, vita3k, achievements]
     env:
       RICHEMU_RELEASE: "1"
       RICHEMU_JOBS: "4"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
     steps:
+      # Git for Windows would change line endings in the patches but not in all of the sources that they apply to.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - name: Fetch engine sources
         shell: bash
@@ -52,6 +55,8 @@ jobs:
             git submodule update --init --depth 1 --jobs 8 SFML/SFML Vulkan-Headers VulkanMemoryAllocator bzip2/bzip2 cpp-ipc/cpp-ipc cpp-optparse/cpp-optparse curl/curl enet/enet fmt/fmt \
               glslang/glslang imgui/imgui implot/implot libspng/libspng lz4/lz4 minizip-ng/minizip-ng pugixml/pugixml spirv_cross/SPIRV-Cross tinygltf/tinygltf \
               watcher/watcher wil xxhash/xxHash zlib-ng/zlib-ng zstd/zstd libusb/libusb hidapi/hidapi-src
+          elif [ "${{ matrix.name }}" = vita3k ]; then
+            git -C third_party/vita3k submodule update --init --recursive --depth 1 --jobs 8
           fi
       - id: cache
         uses: actions/cache@v4
@@ -80,6 +85,9 @@ jobs:
             # melonDS and PCSX-ReARMed only support GCC on Windows. Its runtime is linked in, so nothing extra has to be shipped.
             gcc --version | head -1
             python native/build.py ${{ matrix.name }} -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          elif [ "${{ matrix.name }}" = vita3k ]; then
+            "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows-static-md
+            python native/build.py vita3k -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DOPENSSL_ROOT_DIR=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md" -DOPENSSL_USE_STATIC_LIBS=ON
           else
             python native/build.py ${{ matrix.name }} -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           fi
@@ -88,8 +96,58 @@ jobs:
           name: engine-${{ matrix.name }}
           path: build/native/win-x64
           if-no-files-found: error
+  # xemu can only be built with the GCC tools for Windows that its own project keeps in a container.
+  xbox:
+    runs-on: ubuntu-latest
+    container: ghcr.io/xemu-project/xemu-win64-toolchain-gcc:sha-2881edd
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    env:
+      RICHEMU_TARGET: Windows
+      RICHEMU_JOBS: "4"
+      CROSSPREFIX: x86_64-w64-mingw32.static-
+      AR: x86_64-w64-mingw32.static-gcc-ar
+      CCACHE_DIR: /tmp/ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch engine sources
+        run: |
+          git config --global --add safe.directory '*'
+          git submodule update --init --depth 1 third_party/xemu
+          # xemu's build downloads its sound processor with curl.
+          command -v curl || (apt-get update -q && apt-get install -qy --no-install-recommends curl ca-certificates)
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/native/win-x64
+            build/native/symbols
+          key: xemu-${{ hashFiles('native/xemu/**', 'native/include/**', 'native/build.py', 'native/patches/xemu*') }}-${{ hashFiles('.gitmodules') }}
+      - uses: actions/cache@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: /tmp/ccache
+          key: ccache-xemu-${{ github.run_id }}
+          restore-keys: ccache-xemu-
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python3 native/build.py xemu
+      - name: What went wrong
+        if: failure()
+        run: tail -60 build/xemu-win-x64/meson-logs/meson-log.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-xemu
+          path: build/native/win-x64
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-xemu
+          path: build/native/symbols
+          if-no-files-found: error
   test:
-    needs: engine
+    needs: [engine, xbox]
     if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 30
@@ -108,6 +166,13 @@ jobs:
         with:
           install_runtime_only: true
           install_lavapipe: true
+      - name: Keep a memory dump of crashes
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\dumps" | Out-Null
+          New-ItemProperty $key DumpType -PropertyType DWord -Value 1 | Out-Null
       # A free program (GPL 2) that starts and runs the way real N64 games do. Only used here, never shipped.
       - name: Fetch an N64 program
         shell: bash
@@ -118,8 +183,17 @@ jobs:
           test -f n64-program/m64p_test_rom.v64
           echo "RICHEMU_N64_PROGRAM=$(cygpath -w "$PWD/n64-program/m64p_test_rom.v64")" >> "$GITHUB_ENV"
       - run: dotnet test --logger "console;verbosity=normal" --blame-hang-timeout 90s
+      - uses: actions/download-artifact@v4
+        if: failure()
+        with:
+          name: symbols-xemu
+          path: symbols
+      - name: Where it crashed
+        if: failure()
+        shell: bash
+        run: mkdir -p dumps; python tools/crash_report.py dumps symbols
   package:
-    needs: engine
+    needs: [engine, xbox]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -167,7 +241,7 @@ jobs:
                   runtime = re.match(r"(msvcp|vcruntime|concrt|libc\+\+|libunwind)", need, re.I)
                   if runtime and not local: bad.append(f"{dll.name} needs {need}, which is not included")
                   if not runtime and not local and not (system / need).exists() and not need.lower().startswith("api-ms-"): bad.append(f"{dll.name} needs {need}, which Windows doesn't have")
-          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir flycast dolphin achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
+          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir flycast dolphin xemu vita3k achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
           assert not missing, f"engines are missing: {missing}"
           assert not bad, "\n".join(bad)
       - name: Start the finished program

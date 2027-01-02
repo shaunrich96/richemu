@@ -84,7 +84,7 @@ public static class DefaultLayouts
     /// <summary>The same layout for a keyboard, with a key standing in for each pad button.</summary>
     public static IReadOnlyDictionary<EmuControl, IReadOnlyList<PadInput>> Keyboard(SystemId system)
     {
-        bool hasStick = system is SystemId.N64 or SystemId.Psp or SystemId.Ps1 or SystemId.Dreamcast or SystemId.GameCube or SystemId.Xbox;
+        bool hasStick = system is SystemId.N64 or SystemId.Psp or SystemId.Ps1 or SystemId.Dreamcast or SystemId.GameCube or SystemId.Xbox or SystemId.Vita;
         string? KeyFor(PadInput input) => input.Button switch
         {
             PadButton.South => "X", PadButton.East => "C", PadButton.West => "Z", PadButton.North => "V",
@@ -156,7 +156,7 @@ public static class DefaultLayouts
                 On(EmuControl.Select, PadButton.Back), On(EmuControl.Start, PadButton.Start),
                 On(EmuControl.L3, PadButton.LeftStick), On(EmuControl.R3, PadButton.RightStick),
             ],
-            SystemId.Ps1 =>
+            SystemId.Ps1 or SystemId.Vita =>
             [
                 .. DPad, .. BothSticks, On(EmuControl.Cross, PadButton.South), On(EmuControl.Circle, PadButton.East),
                 On(EmuControl.Square, PadButton.West), On(EmuControl.Triangle, PadButton.North),

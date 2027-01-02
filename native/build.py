@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Builds a RichEMU engine library from the pinned sources plus our patches.
 
-usage: build.py ares|ppsspp|mgba|melonds|pcsx|ymir|flycast|dolphin|achievements [extra cmake options]
+usage: build.py ares|ppsspp|mgba|melonds|pcsx|ymir|flycast|dolphin|xemu|achievements [extra cmake options]
 The submodule itself is never modified: a copy in build/ is patched and compiled.
 """
-import json, os, platform, shutil, subprocess, sys
+import hashlib, io, json, os, platform, shutil, subprocess, sys, urllib.request, zipfile
 from pathlib import Path
 
 # RICHEMU_TARGET=Windows on Linux cross-compiles with MinGW (also pass the toolchain options below).
@@ -29,6 +29,13 @@ IPO = "ON" if os.environ.get("RICHEMU_RELEASE") == "1" else "OFF"
 def run(*args, **kw):
     print("+", *args, flush=True)
     subprocess.run([str(a) for a in args], check=True, **kw)
+
+
+def download(address, checksum):
+    data = urllib.request.urlopen(address).read()
+    if hashlib.sha256(data).hexdigest() != checksum:
+        sys.exit(f"{address} is not the file that was checked. Look at the new one, then change the number in build.py.")
+    return data
 
 
 def stage(name):
@@ -117,6 +124,70 @@ def build_dolphin(extra):
     shutil.copytree(source / "Data/Sys", dist / "resources/dolphin", dirs_exist_ok=True, ignore=skip)
 
 
+# An empty, formatted Xbox disk made by the xemu project. It holds none of Microsoft's files.
+XBOX_DISK = ("https://github.com/xemu-project/xemu-hdd-image/releases/latest/download/xbox_hdd.qcow2.zip",
+             "d9f5a4c1224ff24cf9066067bda70cc8b9c874ea22b9c542eb2edbfc4621bb39")
+
+
+def build_xemu(extra):
+    """xemu is built with its own configure script, for Windows always from Linux with MinGW.
+
+    Linux needs the packages libglib2.0-dev libepoxy-dev libvulkan-dev libxxhash-dev libsamplerate0-dev libpcap-dev libssl-dev ninja-build.
+    For Windows, CROSSPREFIX names the MinGW tools, as in xemu's own build container.
+    """
+    source, out = stage("xemu"), ROOT / f"build/xemu-{RID}"
+    ours = source / "ui/richemu"
+    ours.mkdir(exist_ok=True)
+    for file in [*(ROOT / "native/xemu").iterdir(), *(ROOT / "native/include").iterdir()]:
+        if not (ours / file.name).exists() or (ours / file.name).read_bytes() != file.read_bytes():
+            shutil.copyfile(file, ours / file.name)
+    for name, text in (("XEMU_VERSION", "0.8.141"), ("XEMU_COMMIT", json.loads((source / ".richemu-stamp").read_text())["revision"].strip())):
+        (source / name).write_text(text)
+    out.mkdir(parents=True, exist_ok=True)
+    if not (out / "build.ninja").exists():
+        off = ("docs tools guest-agent gtk vnc tpm pa pipewire alsa sndio jack oss dbus-display spice libudev slirp curl libusb qom-cast-debug werror").split()
+        target = [f"--cross-prefix={os.environ['CROSSPREFIX']}", "--static"] if RID.startswith("win") else ["-Db_staticpic=true"]
+        run(source / "configure", "--target-list=i386-softmmu", "--extra-cflags=-DXBOX=1 -Wno-error" + os.environ.get("RICHEMU_CFLAGS", ""),
+            *target, *[f"--disable-{name}" for name in off], *extra, cwd=out)
+    file = "richemu_xemu.dll" if RID.startswith("win") else "librichemu_xemu.so"
+    run("ninja", *(["-k0"] if os.environ.get("RICHEMU_KEEP_GOING") else []), f"-j{JOBS}", file, cwd=out)
+    dist = publish(out, "richemu_xemu")
+    if RID.startswith("win"):  # so that tools/crash_report.py can name the function that crashed
+        prefix, names = os.environ.get("CROSSPREFIX", ""), ROOT / "build/native/symbols/richemu_xemu.txt"
+        names.parent.mkdir(parents=True, exist_ok=True)
+        header = subprocess.check_output([prefix + "objdump", "-p", str(dist / file)], text=True)
+        base = next(line.split()[1] for line in header.splitlines() if line.startswith("ImageBase"))
+        names.write_text(f"base {base}\n" + subprocess.check_output([prefix + "nm", "-n", str(dist / file)], text=True))
+    run(os.environ.get("CROSSPREFIX", "") + "strip", dist / file)
+    if not (dist / "resources/xemu/xbox_hdd.qcow2").exists():
+        zipfile.ZipFile(io.BytesIO(download(*XBOX_DISK))).extract("xbox_hdd.qcow2", dist / "resources/xemu")
+
+
+# Vita3K's ready-made FFmpeg. Its build would fetch this too, but unchecked, and it asks git for the address, which the copy of the sources lacks.
+VITA_FFMPEG = "https://github.com/Vita3K/ffmpeg-core/releases/download/eaf918c/ffmpeg-{}-x64.zip"
+VITA_FFMPEG_SUMS = {"windows": "a47ca1d2110712f15f79785439f1c97f5db56309bab88956458f549f0cd09c5c", "linux": "bb935f115a4bf324d6cbfc58183b4e0fd1c55bd29b42477db42357375ae24a95"}
+
+
+def build_vita3k(extra):
+    """Vita3K's own build, with native/vita3k/engine.cmake in place of its window. Needs OpenSSL, and GCC 14 or Visual Studio 2022."""
+    source, out = stage("vita3k"), ROOT / f"build/vita3k-{RID}"
+    ffmpeg, system = out / "external/ffmpeg.zip", "windows" if os.name == "nt" else "linux"
+    if not ffmpeg.exists():
+        ffmpeg.parent.mkdir(parents=True, exist_ok=True)
+        ffmpeg.write_bytes(download(VITA_FFMPEG.format(system), VITA_FFMPEG_SUMS[system]))
+    off = [f"-DSDL_{part}=OFF" for part in "VIDEO RENDER GPU TRAY DIALOG SHARED".split()]
+    run("cmake", "-S", source, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DUSE_LTO=NEVER", "-DUSE_DISCORD_RICH_PRESENCE=OFF", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+        f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", "-DSDL_UNIX_CONSOLE_BUILD=ON", "-DSDL_STATIC=ON", *off, *extra)
+    run("cmake", "--build", out, "--target", "richemu_vita3k", "--parallel", JOBS)
+    dist = publish(out, "richemu_vita3k")
+    shaders = dist / "resources/vita3k/shaders-builtin"
+    shutil.rmtree(shaders, ignore_errors=True)
+    shutil.copytree(source / "vita3k/shaders-builtin", shaders)
+    (dist / "resources/vita3k/icons").mkdir(exist_ok=True)
+    for trophy in ("bronze", "silver", "gold", "platinum"):
+        shutil.copyfile(source / f"vita3k/icons/{trophy}.png", dist / f"resources/vita3k/icons/{trophy}.png")
+
+
 def build_plain(name, folder, patched=False):
     """Engines that native/<name>/CMakeLists.txt knows how to build."""
     def build(extra):
@@ -137,7 +208,7 @@ def build_achievements(extra):
 
 
 if __name__ == "__main__":
-    {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "achievements": build_achievements,
+    {"ares": build_ares, "ppsspp": build_ppsspp, "dolphin": build_dolphin, "xemu": build_xemu, "vita3k": build_vita3k, "achievements": build_achievements,
      "mgba": build_plain("mgba", "mgba"), "melonds": build_plain("melonds", "melonDS"),
      "pcsx": build_plain("pcsx", "pcsx_rearmed"), "ymir": build_plain("ymir", "ymir"),
      "flycast": build_plain("flycast", "flycast", patched=True)}[sys.argv[1]](sys.argv[2:])
