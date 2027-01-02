@@ -63,6 +63,8 @@ Because PPSSPP is GPL, anyone who is given the app must also be able to get its 
 - Games run in a separate process (`RichEMU.exe --play <id>`), so a crash cannot take down the library.
 - Pause menu: Resume, Save state, Load state (10 slots), Controls, Achievements, Display, Reset, Quit.
 - Display: aspect-correct, integer scale or stretch; smooth or sharp.
+- TV filter, off at first: scanlines, CRT, or curved CRT. Only for consoles that were played on a television. Built from plain textures and blending instead of shaders, so it works with whatever graphics system SDL picks. The number of lines follows the original console, not the detail it is drawn at.
+- Picture settings count for all games or for one. A game's own choices are in `game-settings/<id>.json`; anything not chosen there follows the general settings. New per-game options go in `GameSettings` and `AppSettings.For`.
 - Battery saves are written within 5 seconds of a change and on exit, through a temporary file and rename.
 
 ## Controller mapping and remapping
