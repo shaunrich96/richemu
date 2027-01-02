@@ -39,10 +39,7 @@ public sealed partial class LibraryWindow
         string? ready = _updates.ReadyVersion;
         if (ready == _updateReady || _closing.IsCancellationRequested) return;
         _updateReady = ready;
-        // Rebuilding the list on the left must not lose the place of someone using it with a controller.
-        string? focused = (FocusManager?.GetFocusedElement() as Button)?.Tag as string;
-        BuildRail();
-        if (focused is not null) _rail.Children.OfType<Button>().FirstOrDefault(b => Equals(b.Tag, focused))?.Focus();
+        RefreshRail();
     }
 
     private void InstallUpdate()

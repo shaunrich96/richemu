@@ -40,12 +40,27 @@ PCSX2 project's list the first time, and for the GameCube it has Dolphin's. Othe
 Turn on HD textures and RichEMU looks on GitHub for a texture pack made for each PlayStation 2, GameCube, Dreamcast, PSP and PS Vita game, and installs it from its author's page.
 You can also add packs yourself (.zip, .7z or a folder). PSP and Dreamcast games without a pack get their textures sharpened. There are no cheats.
 
+## PlayStation games on several discs
+When a game asks for another disc, open the pause menu and choose **Change disc**. RichEMU recognizes the discs of a game by their names, such as
+`Some Game (Disc 1).cue` and `Some Game (Disc 2).cue`, in one folder or anywhere in the library. A `.pbp` file that holds all discs works too.
+
+The discs share one memory card. Saves that each disc had on a card of its own before are copied to it, and the old cards stay in the
+`saves` folder as `battery-before-sharing.sav`. Save states remember which disc was in the console.
+
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses
 **Play with someone nearby**; the others choose **Join a nearby game**. RichEMU finds devices on the same network, and on Windows also devices within
 Wi-Fi range that share no network, using Wi-Fi Direct. Everyone needs their own copy of the game. Progress is saved on the device of whoever offered the game.
 
 Each device runs the whole game, and only button presses are sent (see `src/RichEmu.Coop/CoopSession.cs`).
+
+## Save backup and sync
+**Settings > Set up save backup** copies every save and save state to a folder of your choice after each game. Choose a folder that OneDrive, Dropbox or a
+similar service keeps the same on all your PCs, and each PC picks up where the last one left off. RichEMU itself sends nothing over the internet.
+
+- If two PCs changed the same save without knowing of each other, neither is replaced. RichEMU asks which one to go on with and keeps the other.
+- The last 10 backups of each save stay in the folder (3 of very large ones), and **Bring back an earlier save** returns to any of them.
+- A backup is a plain `.zip` whose `files` folder holds the save. Backups are never changed after they are written. See `src/RichEmu.Core/Storage/SaveSync.cs`.
 
 ## Recording
 On Windows, press F9 during a game, or choose **Record video** in the pause menu, and again to stop. Videos are MP4 files in `Videos\RichEMU` with the game's

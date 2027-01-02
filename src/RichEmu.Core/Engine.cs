@@ -83,4 +83,10 @@ public interface IEmulatorCore : IDisposable
     /// <summary>Reads using RetroAchievements addresses. Returns the number of bytes read.</summary>
     int ReadMemory(uint address, Span<byte> destination);
     void Reset();
+    /// <summary>How many discs the game's file holds; some files hold all discs of a game.</summary>
+    int DiscsInside => 1;
+    /// <summary>Puts another disc in the console. The old one stays if this fails.</summary>
+    /// <param name="inside">Which disc of a file that holds several, from 0.</param>
+    /// <param name="openLid">Lets the game see the lid open and close, as when a person changes the disc.</param>
+    void InsertDisc(string path, int inside, bool openLid) => throw new EmulationException("This console's discs can't be changed.");
 }

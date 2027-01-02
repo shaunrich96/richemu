@@ -108,6 +108,7 @@ public sealed class XboxTests(XboxFolder xbox) : IClassFixture<XboxFolder>
         Assert.True(starts > 0);
         using (var again = xbox.Start("Xbox.iso")) Assert.Equal(starts + 1, Word(again, 0x150008));
         Assert.True(File.Exists(Path.Combine(xbox.Folder.Path, "xbox", "test.qcow2")));
+        Assert.True(File.Exists(Path.Combine(xbox.Folder.Path, "xbox", "test.eeprom.bin")));
     }
 
     [Fact]

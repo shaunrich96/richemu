@@ -50,6 +50,8 @@ public sealed record AppSettings
     /// <summary>What other players see when playing together. Empty means the computer's name.</summary>
     public string PlayerName { get; init; } = "";
 
+    /// <summary>Where saves are backed up and shared with the person's other computers. Empty means nowhere.</summary>
+    public string SaveFolder { get; init; } = "";
     public GameOrder LibraryOrder { get; init; } = GameOrder.Title;
 
     /// <summary>The console's detail setting, or null if its engine has none.</summary>
@@ -121,6 +123,8 @@ public sealed class AppPaths(string root)
     public string Ps2Patches => Path.Combine(Root, "ps2-patches.zip");
     /// <summary>A newer version's installer, waiting to be run.</summary>
     public string Updates => Path.Combine(Root, "updates");
+    /// <summary>What was last backed up, and saves on their way in.</summary>
+    public string Sync => Path.Combine(Root, "sync");
     public string Badges => Path.Combine(Root, "badges");
     /// <summary>Recorded videos: a folder among the person's own videos, where they are easy to find.</summary>
     public string Recordings { get; init; } = Path.Combine(root, "recordings");
