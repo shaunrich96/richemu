@@ -134,7 +134,17 @@ int rich_load(int system, const char* rom_path, const uint8_t*, size_t) {
   auto folder = rich::path(rich::option("data")) / "xbox";
   auto disk = folder / (rich::option("game", "disk") + ".qcow2");
   if(!prepareDisk(disk)) return rich::fail("The Xbox's disk could not be made in " + text(folder) + ". The drive may be full.");
-  std::string diskName = text(disk), eeprom = text(folder / "eeprom.bin");
+  // The console's identity, which some games sign their saves with. It belongs to the game's disk, so that the two can move to another computer together.
+  auto identity = folder / (rich::option("game", "disk") + ".eeprom.bin");
+  std::error_code problem;
+  if(!fs::exists(identity, problem) && fs::exists(folder / "eeprom.bin", problem)) {
+    auto part = identity;
+    part += ".part";
+    fs::copy_file(folder / "eeprom.bin", part, fs::copy_options::overwrite_existing, problem);
+    if(!problem) fs::rename(part, identity, problem);
+    if(problem) return rich::fail("The Xbox's settings could not be copied in " + text(folder) + ". The drive may be full.");
+  }
+  std::string diskName = text(disk), eeprom = text(identity);
   RichXbox xbox = {needsBoot ? files.boot.c_str() : "", files.bios.c_str(), diskName.c_str(), eeprom.c_str(), rom_path, std::clamp(std::atoi(rich::option("xbox_scale", "2").c_str()), 1, 4)};
   if(!rich_machine_start(&xbox)) return rich::fail(takeProblem("The Xbox could not be started."));
   loaded = true;

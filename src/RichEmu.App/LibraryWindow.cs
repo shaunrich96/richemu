@@ -102,6 +102,7 @@ public sealed partial class LibraryWindow : Window
             FocusSelected();
             RunTestScript();
             _ = KeepUpdatedAsync();
+            _ = KeepSavesAsync();
             await ScanAsync();
         };
         Closed += (_, _) => { _closing.Cancel(); StopLooking(); _directWifi?.Dispose(); _pads?.Dispose(); _account?.Dispose(); _updates.Dispose(); _metadata.Dispose(); _db.Dispose(); };
@@ -218,6 +219,7 @@ public sealed partial class LibraryWindow : Window
         Tool("Join a nearby game", JoinGame);
         Tool("Controls", () => _ = Launch(["--controls"], null));
         Tool("Settings", ShowSettings);
+        if (_saveConflicts.Count > 0) Tool(SaveChoiceButton, ShowSaveConflicts);
         if (_updateReady is not null) Tool(UpdateButton, InstallUpdate);
     }
 
@@ -404,7 +406,7 @@ public sealed partial class LibraryWindow : Window
     {
         if (_playing) return;
         if (!File.Exists(game.Path)) { _db.SetMissing(game.Id, true); Reload(); Locate(game); return; }
-        if (!OfferFirmware(game)) Start(game);
+        if (!OfferFirmware(game) && !OfferSaveChoice(game)) Start(game);
     }
 
     private async void Start(Game game)
@@ -412,6 +414,7 @@ public sealed partial class LibraryWindow : Window
         await Launch(["--play", game.Id], $"Playing {game.Title}");
         Reload();
         FocusSelected();
+        await SyncSaves();
     }
 
     private async Task Launch(string[] arguments, string? status)
