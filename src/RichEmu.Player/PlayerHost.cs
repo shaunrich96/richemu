@@ -89,6 +89,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         core.SetOption("vita_scale", _settings.VitaScale.ToString());
         core.SetOption("ps2_scale", _settings.Ps2Scale.ToString());
         core.SetOption("ps3_scale", _settings.Ps3Scale.ToString());
+        foreach (var (name, value) in GamePatches.Options(_game, request.Paths, CoreFactory.ResourceFolder, _settings)) core.SetOption(name, value);
         core.SetOption("game", _game.Id); // an Xbox keeps saves on its hard disk, and every game gets its own; a PS Vita and a PlayStation 3 remember what they installed
         core.SetOption("gamecube_dual_core", "1"); // one game at a time, so it may use more of the processor
         core.SetOption("snes_accurate", options.SnesAccurate ? "true" : "false");

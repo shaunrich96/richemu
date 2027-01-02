@@ -9,7 +9,8 @@ typedef volatile unsigned short u16; typedef volatile unsigned int u32;
 #define PICTURE ((u32*)0xC1000000)
 #define SOUND ((u32*)0xC0300000)
 
-__asm__(".section .start,\"ax\"; .globl _start; _start: lis 1, 0x8010; b main; .text");
+/* Two stack frames that lead back to the program, as in every real game. Dolphin only applies codes when it finds them. */
+__asm__(".section .start,\"ax\"; .globl _start; _start: lis 1, 0x8010; addi 3, 1, 16; lis 4, 0x8001; stw 3, 0(1); stw 4, 4(1); stw 4, 4(3); b main; .text");
 
 /* Sends up to 4 bytes to the memory card. */
 static void card(unsigned data, int bytes) {

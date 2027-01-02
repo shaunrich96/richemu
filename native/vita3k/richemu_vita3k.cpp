@@ -299,6 +299,7 @@ int rich_load(int system, const char* rom_path, const uint8_t*, size_t) {
     config.initial_setup = true;
     config.validation_layer = false;
     config.show_compile_shaders = false;
+    config.import_textures = rich::option("hd_textures") == "1";
     config.resolution_multiplier = (float)std::clamp(std::atoi(rich::option("vita_scale", "2").c_str()), 1, 4);
     console = std::make_unique<Console>();
     auto& env = console->env;

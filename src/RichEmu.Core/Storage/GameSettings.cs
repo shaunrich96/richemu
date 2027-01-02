@@ -11,6 +11,9 @@ public sealed record GameSettings
     /// <summary>How many times the console's own resolution, for the consoles in <see cref="AppSettings.DetailFor"/>.</summary>
     public int? Detail { get; init; }
     public bool? SnesAccurate { get; init; }
+    public bool? Widescreen { get; init; }
+    public bool? SixtyFps { get; init; }
+    public bool? HdTextures { get; init; }
 
     /// <summary>Whether the game has its own choice for anything that can be changed while it runs.</summary>
     public bool HasPicture => Scale is not null || Smooth is not null || Filter is not null;

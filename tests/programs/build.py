@@ -124,7 +124,10 @@ def ps2_bios():
 
 
 def ps2():
-    return b"".join(iso([(b"SYSTEM.CNF;1", b"BOOT2 = cdrom0:\\RICH_000.01;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n"), (b"RICH_000.01;1", b"\x7fELF")], b"PLAYSTATION", b"RICHEMU"))
+    # The smallest program with everything a console looks for: two instructions, "return" and "nothing", at 0x100000.
+    program = b"\x7fELF\x01\x01\x01".ljust(16, b"\0") + struct.pack("<2H5I6H", 2, 8, 1, 0x100000, 52, 0, 0x20924001, 52, 32, 1, 40, 0, 0)
+    program += struct.pack("<8I", 1, 84, 0x100000, 0x100000, 8, 8, 5, 4) + struct.pack("<2I", 0x03E00008, 0)
+    return b"".join(iso([(b"SYSTEM.CNF;1", b"BOOT2 = cdrom0:\\RICH_000.01;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n"), (b"RICH_000.01;1", program)], b"PLAYSTATION", b"RICHEMU"))
 
 
 def ps3():

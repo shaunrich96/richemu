@@ -34,6 +34,12 @@ folder of files rather than an image, can't be played packed.
 **Sort by** orders every shelf by title, when you last played, when a game was added, play time, release date or console. **New collection** makes a shelf of your own;
 choose a game and then **Collections** to put it there. Deleting a collection never deletes its games.
 
+## Widescreen, 60 fps and HD textures
+Choose a game and then **Settings for this game**. Widescreen and 60 fps come from patches that people made for single games: for the PlayStation 2 RichEMU downloads the
+PCSX2 project's list the first time, and for the GameCube it has Dolphin's. Other GameCube and Dreamcast games can show more at the sides instead. Both are off until you turn them on.
+Turn on HD textures and RichEMU looks on GitHub for a texture pack made for each PlayStation 2, GameCube, Dreamcast, PSP and PS Vita game, and installs it from its author's page.
+You can also add packs yourself (.zip, .7z or a folder). PSP and Dreamcast games without a pack get their textures sharpened. There are no cheats.
+
 ## PlayStation games on several discs
 When a game asks for another disc, open the pause menu and choose **Change disc**. RichEMU recognizes the discs of a game by their names, such as
 `Some Game (Disc 1).cue` and `Some Game (Disc 2).cue`, in one folder or anywhere in the library. A `.pbp` file that holds all discs works too.

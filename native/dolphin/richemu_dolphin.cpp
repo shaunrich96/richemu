@@ -109,7 +109,15 @@ void configure(const std::string& backend) {
   SetCurrent(MAIN_SKIP_IPL, true);
   SetCurrent(MAIN_TIME_TRACKING, false);
   SetCurrent(MAIN_OSD_MESSAGES, false);
-  SetCurrent(MAIN_ENABLE_CHEATS, false);
+  // Widescreen and 60 fps come as codes, which Dolphin only runs with this on. RichEmuWantsCode keeps out all others.
+  SetCurrent(MAIN_ENABLE_CHEATS, !rich::option("gamecube_codes").empty());
+  const double clock = atof(rich::option("gamecube_clock", "1").c_str());
+  SetCurrent(MAIN_OVERCLOCK_ENABLE, clock > 1);
+  SetCurrent(MAIN_OVERCLOCK, (float)std::clamp(clock, 1.0, 4.0));
+  const auto wide = rich::option("gamecube_widescreen");
+  SetCurrent(GFX_WIDESCREEN_HACK, wide == "view");  // for games without a code of their own
+  SetCurrent(GFX_ASPECT_RATIO, wide.empty() ? AspectMode::Auto : AspectMode::ForceWide);
+  SetCurrent(GFX_HIRES_TEXTURES, rich::option("hd_textures") == "1");
   SetCurrent(MAIN_SLOT_A, ExpansionInterface::EXIDeviceType::MemoryCard);
   SetCurrent(MAIN_SLOT_B, ExpansionInterface::EXIDeviceType::None);
   SetCurrent(MAIN_MEMORY_CARD_SIZE, 2);  // 251 blocks
@@ -170,6 +178,11 @@ void stop() {
 
 namespace File {
 std::string RichEmuSysDirectory() { return rich::option("resources", ".") + "/dolphin/"; }
+}
+
+bool RichEmuWantsCode(const char* kind, const std::string& name) {
+  const auto codes = "\n" + rich::option("gamecube_codes") + "\n";
+  return codes.find("\n" + std::string(kind) + ":" + name + "\n") != std::string::npos;
 }
 
 namespace Core {

@@ -65,6 +65,9 @@ Because PPSSPP is GPL, anyone who is given the app must also be able to get its 
 - Display: aspect-correct, integer scale or stretch; smooth or sharp.
 - TV filter, off at first: scanlines, CRT, or curved CRT. Only for consoles that were played on a television. Built from plain textures and blending instead of shaders, so it works with whatever graphics system SDL picks. The number of lines follows the original console, not the detail it is drawn at.
 - Picture settings count for all games or for one. A game's own choices are in `game-settings/<id>.json`; anything not chosen there follows the general settings. New per-game options go in `GameSettings` and `AppSettings.For`.
+- Widescreen and 60 fps, off at first. `GamePatches` picks at most one patch of each kind for a game and the engine is told only these names, so no cheat in the same files can run. The PCSX2 patches have no license that lets us pass them on, so each computer downloads them from the project's release (again after two weeks). A patch's own note says how much faster the console's processor has to be.
+- HD textures: a pack is copied to the folder where the game's engine looks for it, and is on once it is there.
+- With HD textures on (off at first), `TexturePackFinder` searches public GitHub repositories for the game's number, then its title. A result only counts if its files are named the way the engine names textures and not only for other games. Packs are never mirrored: each computer gets them from the author's repository or release. Only pictures and PSP lists are unpacked. GitHub allows ten searches a minute without an account, so a whole library takes a while; a game without a pack is looked up again after two weeks. Flycast and PPSSPP also sharpen textures (xBRZ); the other engines can't.
 - Battery saves are written within 5 seconds of a change and on exit, through a temporary file and rename.
 
 ## Controller mapping and remapping

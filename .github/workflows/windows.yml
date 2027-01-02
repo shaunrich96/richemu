@@ -208,6 +208,13 @@ jobs:
         if: failure()
         shell: bash
         run: mkdir -p dumps; python tools/crash_report.py dumps symbols
+      # When a test hung instead, its memory shows what every thread was waiting for.
+      - name: Where it hung
+        if: failure()
+        shell: pwsh
+        run: |
+          $debugger = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+          Get-ChildItem tests -Recurse -Filter *hangdump.dmp | ForEach-Object { & $debugger -z $_.FullName -c "~*kn 40;q" | Select-Object -Last 900 }
   package:
     needs: [engine, xbox]
     runs-on: windows-latest

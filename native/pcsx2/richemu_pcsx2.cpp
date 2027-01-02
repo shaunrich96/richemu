@@ -26,6 +26,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <sstream>
 
 namespace files = std::filesystem;
 using namespace std::chrono_literals;
@@ -129,6 +130,18 @@ bool prepare(const files::path& folder) {
   settings.SetBoolValue("EmuCore/GS", "SkipDuplicateFrames", false);
   settings.SetBoolValue("Logging", "EnableSystemConsole", false);
   settings.SetBoolValue("Logging", "EnableFileLogging", true);
+  // Widescreen and 60 fps patches. RichEMU writes the chosen ones to a folder of their own, so nothing else is ever loaded.
+  settings.SetBoolValue("EmuCore", "EnableCheats", false);
+  auto patches = rich::option("ps2_patch_folder");
+  settings.SetStringValue("Folders", "Patches", patches.empty() ? "patches" : patches.c_str());
+  std::vector<std::string> names;
+  std::istringstream lines(rich::option("ps2_patches"));
+  for(std::string name; std::getline(lines, name);) if(!name.empty()) names.push_back(name);
+  settings.SetStringList("Patches", "Enable", names);
+  // Twice as many pictures can need a faster console: 1 is 130%, 2 is 180% and 3 is 300%.
+  settings.SetIntValue("EmuCore/Speedhacks", "EECycleRate", std::clamp(std::atoi(rich::option("ps2_cycle_rate", "0").c_str()), 0, 3));
+  settings.SetBoolValue("EmuCore/GS", "LoadTextureReplacements", rich::option("hd_textures") == "1");
+  settings.SetBoolValue("EmuCore/GS", "LoadTextureReplacementsAsync", true);
   // A renderer by name, for tests on machines without a graphics card.
   auto renderer = rich::option("ps2_renderer");
   if(renderer == "software") settings.SetIntValue("EmuCore/GS", "Renderer", (int)GSRendererType::SW);

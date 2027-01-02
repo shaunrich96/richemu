@@ -115,7 +115,7 @@ public static class PackedGames
         if (system == SystemId.Vita && !IsSevenZip(path) && VitaFiles.Read(path) is not null) return path; // its engine reads these itself
         var files = List(path);
         if (FindDisc(files) is not { } disc) return path;
-        string folder = Path.Combine(cacheFolder, "unpacked", $"{id}-{new FileInfo(path).Length:x}"), file = Path.Combine(folder, disc.FileName);
+        string folder = Folder(path, id, cacheFolder), file = Path.Combine(folder, disc.FileName);
         if (File.Exists(file))
         {
             try { Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -139,6 +139,15 @@ public static class PackedGames
     }
 
     private const string Making = ".part";
+
+    private static string Folder(string path, string id, string cacheFolder) => Path.Combine(cacheFolder, "unpacked", $"{id}-{new FileInfo(path).Length:x}");
+
+    /// <summary>The disc as it is now: the same file, or the copy that was unpacked to play it. Null if it is still packed.</summary>
+    internal static string? Unpacked(string path, string id, string cacheFolder)
+    {
+        if (!IsPacked(path)) return path;
+        return FindDisc(List(path)) is { } disc && Path.Combine(Folder(path, id, cacheFolder), disc.FileName) is var file && File.Exists(file) ? file : null;
+    }
 
     /// <summary>Removes the unpacked games played longest ago, until the rest and the new one fit.</summary>
     internal static void MakeRoom(string cacheFolder, long needed, long budget, string? except = null)
