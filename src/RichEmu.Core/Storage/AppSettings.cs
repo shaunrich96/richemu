@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 namespace RichEmu.Core.Storage;
 
 public enum ScaleMode { Fit, WholePixels, Stretch }
+/// <summary>How the games on a shelf are sorted.</summary>
+public enum GameOrder { Title, RecentlyPlayed, RecentlyAdded, MostPlayed, Released, Console }
 
 public sealed record AppSettings
 {
@@ -34,6 +36,8 @@ public sealed record AppSettings
 
     /// <summary>What other players see when playing together. Empty means the computer's name.</summary>
     public string PlayerName { get; init; } = "";
+
+    public GameOrder LibraryOrder { get; init; } = GameOrder.Title;
 
     public static AppSettings Load(string path)
     {
