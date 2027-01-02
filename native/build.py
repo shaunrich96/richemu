@@ -277,7 +277,9 @@ def build_rpcs3(extra):
            "USE_SYSTEM_CURL USE_SYSTEM_FFMPEG").split()
     run("cmake", "-S", source, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *[f"-D{name}=OFF" for name in off],
         "-DWITH_LLVM=ON", "-DSTATIC_LINK_LLVM=ON", *[f"-D{name}={'OFF' if windows else 'ON'}" for name in ("USE_SYSTEM_ZLIB", "USE_SYSTEM_LIBPNG")],
-        *([f"-DLLVM_DIR={(out / 'llvm/llvm_build/lib/cmake/llvm').as_posix()}"] if windows else []),
+        # Its LLVM and FFmpeg have Microsoft's C library linked in, and everything in one file must agree on that.
+        *([f"-DLLVM_DIR={(out / 'llvm/llvm_build/lib/cmake/llvm').as_posix()}", "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW",
+           "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded", "-Dprotobuf_MSVC_STATIC_RUNTIME=ON"] if windows else []),
         f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
     # RichEMU's own files first, which shows a mistake in them in minutes instead of after everything else.
     run("cmake", "--build", out, "--parallel", JOBS, "--target", *[f"{(ROOT / 'native/rpcs3' / name).as_posix()}^" for name in ("richemu_rpcs3.cpp", "pad.cpp", "texts.cpp")])
