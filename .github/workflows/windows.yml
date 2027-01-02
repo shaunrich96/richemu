@@ -11,7 +11,8 @@ permissions:
   contents: read
 jobs:
   engine:
-    runs-on: windows-latest
+    # Visual Studio 2026 puts AVX instructions in Vita3K that older processors lack, so its own builds stay on 2022 too.
+    runs-on: ${{ matrix.name == 'vita3k' && 'windows-2022' || 'windows-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -83,8 +84,8 @@ jobs:
             gcc --version | head -1
             python native/build.py ${{ matrix.name }} -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           elif [ "${{ matrix.name }}" = vita3k ]; then
-            ls "/c/Program Files/OpenSSL" "/c/Program Files/OpenSSL/lib/VC/x64/MD" || true
-            python native/build.py vita3k -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DOPENSSL_ROOT_DIR=C:/Program Files/OpenSSL" -DOPENSSL_USE_STATIC_LIBS=ON
+            "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows-static-md
+            python native/build.py vita3k -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DOPENSSL_ROOT_DIR=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md" -DOPENSSL_USE_STATIC_LIBS=ON
           else
             python native/build.py ${{ matrix.name }} -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           fi

@@ -31,6 +31,13 @@ def run(*args, **kw):
     subprocess.run([str(a) for a in args], check=True, **kw)
 
 
+def download(address, checksum):
+    data = urllib.request.urlopen(address).read()
+    if hashlib.sha256(data).hexdigest() != checksum:
+        sys.exit(f"{address} is not the file that was checked. Look at the new one, then change the number in build.py.")
+    return data
+
+
 def stage(name):
     """Copy the sources and apply native/patches/<name>*.patch.
 
@@ -147,15 +154,21 @@ def build_xemu(extra):
     dist = publish(out, "richemu_xemu")
     run(os.environ.get("CROSSPREFIX", "") + "strip", dist / file)
     if not (dist / "resources/xemu/xbox_hdd.qcow2").exists():
-        data = urllib.request.urlopen(XBOX_DISK[0]).read()
-        if hashlib.sha256(data).hexdigest() != XBOX_DISK[1]:
-            sys.exit("The empty Xbox disk is not the one that was checked. Look at the new one, then change the number in build.py.")
-        zipfile.ZipFile(io.BytesIO(data)).extract("xbox_hdd.qcow2", dist / "resources/xemu")
+        zipfile.ZipFile(io.BytesIO(download(*XBOX_DISK))).extract("xbox_hdd.qcow2", dist / "resources/xemu")
+
+
+# Vita3K's ready-made FFmpeg. Its build would fetch this too, but unchecked, and it asks git for the address, which the copy of the sources lacks.
+VITA_FFMPEG = "https://github.com/Vita3K/ffmpeg-core/releases/download/eaf918c/ffmpeg-{}-x64.zip"
+VITA_FFMPEG_SUMS = {"windows": "a47ca1d2110712f15f79785439f1c97f5db56309bab88956458f549f0cd09c5c", "linux": "bb935f115a4bf324d6cbfc58183b4e0fd1c55bd29b42477db42357375ae24a95"}
 
 
 def build_vita3k(extra):
     """Vita3K's own build, with native/vita3k/engine.cmake in place of its window. Needs OpenSSL, and GCC 14 or Visual Studio 2022."""
     source, out = stage("vita3k"), ROOT / f"build/vita3k-{RID}"
+    ffmpeg, system = out / "external/ffmpeg.zip", "windows" if os.name == "nt" else "linux"
+    if not ffmpeg.exists():
+        ffmpeg.parent.mkdir(parents=True, exist_ok=True)
+        ffmpeg.write_bytes(download(VITA_FFMPEG.format(system), VITA_FFMPEG_SUMS[system]))
     off = [f"-DSDL_{part}=OFF" for part in "VIDEO RENDER GPU TRAY DIALOG SHARED".split()]
     run("cmake", "-S", source, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DUSE_LTO=NEVER", "-DUSE_DISCORD_RICH_PRESENCE=OFF", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
         f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", "-DSDL_UNIX_CONSOLE_BUILD=ON", "-DSDL_STATIC=ON", *off, *extra)
