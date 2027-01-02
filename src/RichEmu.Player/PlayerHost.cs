@@ -178,8 +178,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
             while (SDL_PollEvent(&e))
             {
                 if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) RequestQuit();
-                // Alt+Tab and the like: don't let a game run on while the player is elsewhere.
-                if (e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
+                // Alt+Tab and the like: don't let a game run on while the player is elsewhere. Android also takes the focus away for a moment as a game opens; leaving it is handled below.
+                if (!OperatingSystem.IsAndroid() && e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
                 // Android may end the app at any time after this, so everything is saved now.
                 if (e.Type == SDL_EventType.SDL_EVENT_WILL_ENTER_BACKGROUND) { if (_menu.IsOpen) _autoSaver.Flush(); else Pause(); }
                 if (e.Type is SDL_EventType.SDL_EVENT_RENDER_TARGETS_RESET or SDL_EventType.SDL_EVENT_RENDER_DEVICE_RESET) _filter?.Dispose();

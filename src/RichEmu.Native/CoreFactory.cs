@@ -6,8 +6,11 @@ namespace RichEmu.Native;
 public static class CoreFactory
 {
     /// <summary>Folder holding the engine libraries; next to the app unless RICHEMU_ENGINES says otherwise.</summary>
-    public static string EngineFolder { get; set; } =
-        Environment.GetEnvironmentVariable("RICHEMU_ENGINES") ?? Path.Combine(AppContext.BaseDirectory, "engines");
+    public static string EngineFolder
+    {
+        get => field ?? Environment.GetEnvironmentVariable("RICHEMU_ENGINES") ?? Path.Combine(AppContext.BaseDirectory, "engines");
+        set;
+    }
 
     /// <summary>The engines' own data. Android keeps libraries in a folder where nothing else can be.</summary>
     public static string ResourceFolder { get => field ?? Path.Combine(EngineFolder, "resources"); set; }

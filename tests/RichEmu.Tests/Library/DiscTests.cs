@@ -90,6 +90,14 @@ public sealed class DiscTests : IDisposable
         Assert.Equal("RESIDENT EVIL", RomIdentifier.Identify(Path.Combine(_folder.Path, "a.iso"))!.EmbeddedTitle);
     }
 
+    /// <summary>A Dreamcast disc begins with a track for PCs, which can hold anything.</summary>
+    [Fact]
+    public void A_compressed_dreamcast_disc_whose_first_track_is_empty()
+    {
+        _ = Engine.Folder;
+        Check(_folder.File("game.chd", TestRom.Program("Dreamcast.chd")), SystemId.Dreamcast, "dreamcast-t00000n", "T00000N");
+    }
+
     [Fact]
     public void Dreamcast_discs_in_every_form()
     {

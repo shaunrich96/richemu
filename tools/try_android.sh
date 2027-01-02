@@ -62,14 +62,14 @@ size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); w=${size%x*} h=${
 adb shell input swipe $((w * 89 / 100)) $((h * 80 / 100)) $((w * 89 / 100)) $((h * 80 / 100)) 2500 & sleep 1.2; screen hand-2-a; wait
 adb shell input keyevent BACK; sleep 2; screen hand-3-menu
 adb shell input keyevent BACK; sleep 2
-adb shell settings put system user_rotation 1; sleep 4; screen hand-4-turned
+adb shell cmd window user-rotation lock 1; sleep 4; screen hand-4-turned
 adb shell input keyevent HOME; sleep 3
 adb shell pidof $app:game > /dev/null || fail "the game did not survive going to the home screen"
 adb shell am start -n $app/.StartActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null; sleep 4; screen hand-5-back
 adb shell dumpsys activity activities | grep -E "topResumedActivity|Hist +#" | tr -s ' ' | cut -c1-140
 adb shell dumpsys activity activities | grep topResumedActivity | grep -q GameActivity || fail "coming back did not show the game"
 adb shell input keyevent BACK; sleep 2; screen hand-6-menu-turned
-adb shell settings put system user_rotation 0; sleep 3
+adb shell cmd window user-rotation lock 0; sleep 3
 adb shell kill $(adb shell pidof $app:game); sleep 4; screen hand-7-library
 adb shell dumpsys activity activities | grep topResumedActivity | grep -q MainActivity || fail "the library did not return after a game"
 problems 40
