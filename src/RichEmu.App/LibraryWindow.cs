@@ -298,6 +298,7 @@ public sealed partial class LibraryWindow : Window
             {
                 Flat("plain", ShortcutService.Available ? "Create desktop shortcut" : "Create desktop shortcut (Windows only)", () => CreateShortcut(game)),
                 Flat("plain", game.Favorite ? "Remove from favorites" : "Favorite", () => { _db.SetFavorite(game.Id, !game.Favorite); Reload(); FocusSelected(); }),
+                Flat("plain", "Settings for this game", () => ShowGameSettings(game)),
                 Flat("plain", "Edit details", () => EditDetails(game)),
                 Flat("plain", "Fix a wrong match", () => FixMatch(game)),
             },

@@ -132,17 +132,51 @@ public sealed unsafe partial class PlayerHost
 
     private MenuPage DisplayPage()
     {
-        void Change(AppSettings settings) { _settings = settings; if (!settings.Save(_request.Paths.Settings)) Show("Your settings could not be saved", "", null); _shownFrame = ulong.MaxValue; if (_audio != null) SDL_SetAudioStreamGain(_audio, settings.Volume / 100f); }
-        ScaleMode[] modes = Enum.GetValues<ScaleMode>();
+        var own = _ownSettings.Load(_game.Id);
+        void Apply(bool saved)
+        {
+            if (!saved) Show("Your settings could not be saved", "", null);
+            _settings = AppSettings.Load(_request.Paths.Settings).For(_game.System, _ownSettings.Load(_game.Id));
+            _shownFrame = ulong.MaxValue;
+            if (_audio != null) SDL_SetAudioStreamGain(_audio, _settings.Volume / 100f);
+            _menu.Refresh();
+        }
+        void ChangeAll(Func<AppSettings, AppSettings> change) => Apply(change(AppSettings.Load(_request.Paths.Settings)).Save(_request.Paths.Settings));
+        void ChangeOwn(Func<GameSettings, GameSettings> change) => Apply(_ownSettings.Change(_game.Id, change));
+        void Scale(ScaleMode v) { if (own.HasPicture) ChangeOwn(s => s with { Scale = v }); else ChangeAll(s => s with { Scale = v }); }
+        void Smooth(bool v) { if (own.HasPicture) ChangeOwn(s => s with { Smooth = v }); else ChangeAll(s => s with { Smooth = v }); }
+        void Filter(ScreenFilter v) { if (own.HasPicture) ChangeOwn(s => s with { Filter = v }); else ChangeAll(s => s with { Filter = v }); }
+        static T Next<T>(T now, int step) where T : struct, Enum { var all = Enum.GetValues<T>(); return all[(Array.IndexOf(all, now) + step + all.Length) % all.Length]; }
+
+        bool television = _game.System.UsedTelevision();
         return new("Display and sound",
         [
+            new("Picture settings for")
+            {
+                Value = () => own.HasPicture ? "This game only" : "All games",
+                Adjust = _ =>
+                {
+                    if (own.HasPicture) { _setAside = own; ChangeOwn(s => s.WithPicture(new())); }
+                    // Starts from what was last chosen for this game, or else from what is on screen now.
+                    else ChangeOwn(s => s.WithPicture(_setAside ?? new() { Scale = _settings.Scale, Smooth = _settings.Smooth, Filter = television ? _settings.Filter : null }));
+                },
+            },
             new("Picture size")
             {
                 Value = () => _settings.Scale switch { ScaleMode.Fit => "Fit the screen", ScaleMode.WholePixels => "Whole pixels", _ => "Stretch" },
-                Adjust = d => Change(_settings with { Scale = modes[((int)_settings.Scale + d + modes.Length) % modes.Length] }),
+                Adjust = d => Scale(Next(_settings.Scale, d)),
             },
-            new("Look") { Value = () => _settings.Smooth ? "Smooth" : "Sharp", Adjust = _ => Change(_settings with { Smooth = !_settings.Smooth }) },
-            new("Volume") { Value = () => $"{_settings.Volume}%", Adjust = d => Change(_settings with { Volume = Math.Clamp(_settings.Volume + d * 5, 0, 100) }) },
+            .. television ? (MenuItem[])[new("TV filter")
+            {
+                Value = () => _settings.Filter switch { ScreenFilter.Scanlines => "Scanlines", ScreenFilter.Crt => "CRT television", ScreenFilter.CurvedCrt => "Curved CRT television", _ => "Off" },
+                Adjust = d => Filter(Next(_settings.Filter, d)),
+            }] : [],
+            // A CRT has a softness of its own, so there this makes no difference.
+            new("Look") { Enabled = !television || _settings.Filter < ScreenFilter.Crt, Value = () => _settings.Smooth ? "Smooth" : "Sharp", Adjust = _ => Smooth(!_settings.Smooth) },
+            new("Volume") { Value = () => $"{_settings.Volume}%", Adjust = d => ChangeAll(s => s with { Volume = Math.Clamp(s.Volume + d * 5, 0, 100) }) },
         ]) { Hint = "Left and right to change     B Back" };
     }
+
+    /// <summary>This game's own picture settings, kept while the player tries the general ones.</summary>
+    private GameSettings? _setAside;
 }

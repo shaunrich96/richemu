@@ -41,6 +41,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private AchievementService? _achievements;
     private string? _achievementsProblem;
+    private readonly GameSettingsStore _ownSettings;
+    /// <summary>What counts for this game: the general settings, with the game's own choices in place of them.</summary>
     private AppSettings _settings;
     private DiscordPresence? _discord;
     private readonly CoopSession? _coop;
@@ -62,7 +64,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private PlayerHost(PlayRequest request)
     {
         (_request, _game) = (request, request.Game);
-        _settings = AppSettings.Load(request.Paths.Settings);
+        _ownSettings = new GameSettingsStore(request.Paths.GameSettings);
+        _settings = AppSettings.Load(request.Paths.Settings).For(_game.System, _ownSettings.Load(_game.Id));
         // Consoles that are set up differently would not stay in step.
         var options = request.Coop?.Options ?? new CoopOptions(_settings.N64Scale, _settings.SnesAccurate, _settings.GenesisSixButtons);
         _saves = new SaveStore(request.Paths.Saves);
