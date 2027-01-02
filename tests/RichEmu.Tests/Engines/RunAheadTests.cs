@@ -8,7 +8,17 @@ namespace RichEmu.Tests.Engines;
 public sealed class RunAheadTests : IDisposable
 {
     private readonly TempFolder _folder = new();
-    public void Dispose() => _folder.Dispose();
+    public void Dispose()
+    {
+        // Engines keep their options for as long as the process lives, and other tests expect the usual ones.
+        foreach (var core in _used)
+        {
+            core.SetOption("run_ahead", "0");
+            core.SetOption("snes_accurate", "true");
+        }
+        _folder.Dispose();
+    }
+    private readonly List<NativeCore> _used = [];
 
     /// <summary>Both players press and release things all the time.</summary>
     private sealed class Presses : IInputState
@@ -23,6 +33,7 @@ public sealed class RunAheadTests : IDisposable
     {
         _ = Engine.Folder;
         var core = (NativeCore)CoreFactory.Create(system);
+        _used.Add(core);
         core.SetOption("snes_accurate", accurate ? "true" : "false");
         core.SetOption("run_ahead", early.ToString());
         try { core.Load(_folder.File("test" + TestRom.For(system).Extension, rom), new CorePaths(CoreFactory.ResourceFolder, _folder.Path), []); }
