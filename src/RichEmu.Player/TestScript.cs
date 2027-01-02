@@ -8,6 +8,7 @@ namespace RichEmu.Player;
 /// <summary>
 /// Plays back button presses for automated checks, from RICHEMU_TEST_SCRIPT. Steps are "time in ms:action", separated by semicolons:
 /// "500:down button:South; 600:up button:South; 900:shot menu.png; 1500:unplug; 2000:quit".
+/// "500:press F9" is a key that belongs to RichEMU rather than the game.
 /// "500:touch 0.5 0.25; 600:lift" is a finger on the screen, placed as fractions of the window.
 /// </summary>
 public sealed class TestScript
@@ -62,6 +63,7 @@ public sealed class TestScript
                     string[] spot = step.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                     Finger(SDL_EventType.SDL_EVENT_FINGER_DOWN, float.Parse(spot[0], CultureInfo.InvariantCulture), float.Parse(spot[1], CultureInfo.InvariantCulture));
                     break;
+                case "press": Press(Enum.Parse<SDL_Scancode>("SDL_SCANCODE_" + step.Value)); break;
                 case "lift": Finger(SDL_EventType.SDL_EVENT_FINGER_UP, 0, 0); break;
                 case "down" or "up" when PadInput.TryParse(step.Value, out var input):
                     bool down = step.Action == "down";
@@ -70,6 +72,15 @@ public sealed class TestScript
                     else Pad.SetKey(input.KeyName!, down);
                     break;
             }
+        }
+    }
+
+    private static unsafe void Press(SDL_Scancode key)
+    {
+        foreach (bool down in new[] { true, false })
+        {
+            var e = new SDL_Event { key = new SDL_KeyboardEvent { type = down ? SDL_EventType.SDL_EVENT_KEY_DOWN : SDL_EventType.SDL_EVENT_KEY_UP, scancode = key, down = down } };
+            SDL_PushEvent(&e);
         }
     }
 

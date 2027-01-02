@@ -26,8 +26,8 @@ public sealed partial class PlayerHost
             _achievementsProblem = "RetroAchievements can't be reached. RichEMU keeps trying.";
             await Task.Delay(TimeSpan.FromSeconds(30));
         }
-        byte[]? content = RomIdentifier.ReadCartridge(_game.Path, _game.System);
-        _achievementsProblem = await service.LoadGameAsync(_core, _game.Path, content);
+        byte[]? content = RomIdentifier.ReadCartridge(_gamePath, _game.System);
+        _achievementsProblem = await service.LoadGameAsync(_core, _gamePath, content);
         if (_achievementsProblem is not null) return;
         var trophies = service.Trophies();
         KeepTrophies();
@@ -79,4 +79,11 @@ public sealed partial class PlayerHost
         return path;
     }
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _fetching = new();
+
+    /// <summary>Discord fetches the picture itself, so it gets the address of the public one, never a file from this computer.</summary>
+    private async Task<string?> FindBoxArt(CancellationToken stop)
+    {
+        using var metadata = new MetadataService(_request.Paths.Art, _request.Version);
+        return await metadata.FindBoxAddressAsync(_game, stop);
+    }
 }

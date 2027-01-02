@@ -30,11 +30,14 @@ public static partial class DiscSet
             if (found.Any(d => SamePath(d.Path, file))) return;
             var match = Labels(file, databaseName).Where(l => labels.Any(mine => mine.Game == l.Game)).ToList();
             if (match.Count == 0 || match[0].Number == own.Number) return;
+            if (PackedGames.IsPacked(file) && found.Any(d => d.Number == match[0].Number)) return;
             try { if (identify() is { } other && SameRegion(id, other)) found.Add(new Disc(match[0].Number, file, other)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
-        foreach (string file in Nearby(path)) Consider(file, null, () => RomIdentifier.Identify(file) is { System: SystemId.Ps1 } rom ? rom.Id : null);
+        // The library knows what its files are, and looking into a packed file takes a while.
         foreach (var game in known) Consider(game.Path, game.DatabaseName, () => File.Exists(game.Path) ? game.Id : null);
+        foreach (string file in Nearby(path))
+            Consider(file, null, () => RomIdentifier.Identify(file) is { System: SystemId.Ps1 } rom ? rom.Id : null);
 
         // A disc can be there twice, such as in two versions. Take the file that is named most like this one.
         string style = Numbers().Replace(Path.GetFileName(path), "");

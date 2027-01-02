@@ -60,6 +60,7 @@ public sealed unsafe partial class PlayerHost
         new("Controls") { Select = () => _menu.Open(_controls.Page) },
         new("Trophies") { Select = () => _menu.Open(TrophiesPage) },
         new("Display and sound") { Select = () => _menu.Open(DisplayPage) },
+        .. RecordItems(),
         new("Restart game") { Select = () => _menu.Open(() => Menus.Confirm(_menu, "Restart the game?", "Anything since your last save is lost.", "Restart", () => { _core.Reset(); _coop?.Jumped(); _achievements?.Reset(); Resume(); })) },
         new("Quit") { Select = () => { RequestQuit(); } },
     ]);
@@ -71,6 +72,7 @@ public sealed unsafe partial class PlayerHost
         Select = () =>
         {
             try { _tray.Insert(disc); }
+            catch (OperationCanceledException) { return; } // the player didn't want to wait for it to unpack
             catch (EmulationException e) { Show($"Disc {disc.Number} could not be put in", e.Message, null); return; }
             Show($"Disc {disc.Number} is in the console", "", null);
             Resume();
@@ -117,6 +119,7 @@ public sealed unsafe partial class PlayerHost
             Show($"Loaded slot {slot + 1}", "", null);
             Resume();
         }
+        catch (OperationCanceledException) { } // the state's disc was not unpacked
         catch (EmulationException e) { Show("Could not load this state", e.Message, null); }
     }
 

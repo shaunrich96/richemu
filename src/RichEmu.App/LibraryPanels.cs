@@ -83,7 +83,7 @@ public sealed partial class LibraryWindow
 
         OpenOverlay("Settings",
         [
-            Head("Game folders"), folders, Flat("play", "Add a game folder", AddFolder), Flat("plain", "Look for new games now", () => { CloseOverlay(); _ = ScanAsync(); }),
+            Head("Game folders"), folders, Flat("play", "Add a game folder", AddFolder), Flat("plain", "Look for new games now", () => { CloseOverlay(); _db.ForgetPassedOver(); _ = ScanAsync(); }),
             Head("RetroAchievements"), AccountPanel(),
             Head("Picture"),
             Choice("Picture size", [("Fit the screen", ScaleMode.Fit), ("Whole pixels", ScaleMode.WholePixels), ("Stretch", ScaleMode.Stretch)], settings.Scale, v => Keep(s => s with { Scale = v })),
@@ -98,6 +98,10 @@ public sealed partial class LibraryWindow
             Choice("PlayStation 3 detail", [("Original", 1), ("2x, needs a strong graphics card", 2), ("3x, needs a very strong graphics card", 3)], settings.Ps3Scale, v => Keep(s => s with { Ps3Scale = v })),
             Choice("SNES picture", [("Standard", false), ("Extra accurate, needs a fast computer", true)], settings.SnesAccurate, v => Keep(s => s with { SnesAccurate = v })),
             Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
+            .. OperatingSystem.IsWindows() ? [Head("Video recording"),
+                Note("While playing, press F9 or choose Record video in the pause menu. Videos have the game's picture and sound, without menus or the time spent paused."),
+                Choice("Video size", [("1080p", 1080), ("720p, for slower computers", 720)], settings.RecordingHeight, v => Keep(s => s with { RecordingHeight = v })),
+                Flat("plain", "Open the recordings folder", () => OpenFolder(_paths.Recordings, "The recordings folder could not be opened"))] : Array.Empty<Control>(),
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             Head("Console BIOS files"),
@@ -111,20 +115,23 @@ public sealed partial class LibraryWindow
         ]);
     }
 
-    private void OpenBiosFolder()
+    private void OpenBiosFolder() => OpenFolder(_paths.Bios, "The BIOS folder could not be opened");
+
+    private void OpenFolder(string folder, string problem)
     {
         try
         {
-            Directory.CreateDirectory(_paths.Bios);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_paths.Bios) { UseShellExecute = true })?.Dispose();
+            Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true })?.Dispose();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { SayBriefly("The BIOS folder could not be opened"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { SayBriefly(problem); }
     }
 
     private static string Credits => $"""
         RichEMU {Program.Version}
         NES, SNES, Genesis and Nintendo 64 games run on ares (ISC license). PSP games run on PPSSPP (GPL 2.0 or later), Game Boy, Game Boy Color and Game Boy Advance games on mGBA (MPL 2.0), DS games on melonDS (GPL 3.0 or later), PlayStation games on PCSX-ReARMed (GPL 2.0 or later), Saturn games on Ymir (GPL 3.0), Dreamcast games on Flycast (GPL 2.0 or later), GameCube games on Dolphin (GPL 2.0 or later), Xbox games on xemu (GPL 2.0), PS Vita games on Vita3K (GPL 2.0 or later), PlayStation 2 games on PCSX2 (GPL 3.0 or later) and PlayStation 3 games on RPCS3 (GPL 2.0). RichEMU as a whole is under the GPL, version 3, and its source code must be offered to anyone you give it to.
         Playing together uses LiteNetLib (MIT license).
+        .7z files are opened with SharpCompress (MIT license).
         Trophies by RetroAchievements (rcheevos, MIT license).
         Game names and details from libretro-database (CC BY-SA 4.0), artwork from the libretro thumbnails project, descriptions from Wikipedia (CC BY-SA 4.0).
         The full licenses are in the licenses folder.
@@ -265,6 +272,8 @@ public sealed partial class LibraryWindow
                     break;
                 case "words": File.WriteAllLines(parts[1], this.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")); break;
                 case "text": _search.Text = parts[1]; break;
+                case "type": ((TextBox)FocusManager!.GetFocusedElement()!).Text = parts[1]; break;
+                case "sort": _orderBox.SelectedItem = parts[1]; break;
                 case "folder": _db.AddFolder(parts[1]); await ScanAsync(); break;
                 case "shot":
                     using (var picture = new RenderTargetBitmap(new PixelSize((int)Bounds.Width, (int)Bounds.Height))) { picture.Render(this); picture.Save(parts[1], new PngBitmapEncoderOptions()); }

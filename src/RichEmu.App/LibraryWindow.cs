@@ -22,7 +22,7 @@ namespace RichEmu.App;
 
 public sealed partial class LibraryWindow : Window
 {
-    private enum Shelf { All, Recent, Favorites }
+    private enum Shelf { All, Recent, Favorites, Collection }
 
     /// <summary>Set when a desktop shortcut's game has moved, so the library opens on it.</summary>
     public static string? StartWithMissing { get; set; }
@@ -85,7 +85,9 @@ public sealed partial class LibraryWindow : Window
         var top = new Grid { Margin = new Thickness(26, 22, 24, 10), ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { _heading, _status, _search } };
         Grid.SetColumn(_status, 1); Grid.SetColumn(_search, 2);
         DockPanel.SetDock(top, Dock.Top);
-        var center = new DockPanel { Children = { top, _middle } };
+        var order = OrderBar();
+        DockPanel.SetDock(order, Dock.Top);
+        var center = new DockPanel { Children = { top, order, _middle } };
         var railHost = new ScrollViewer { Content = _rail, Width = 224 };
         var side = new ScrollViewer { Content = _details, Width = 350 };
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
@@ -122,6 +124,7 @@ public sealed partial class LibraryWindow : Window
     private void Reload()
     {
         _all = _db.Games();
+        _collections = _db.Collections();
         if (_selected is not null) _selected = _all.FirstOrDefault(g => g.Id == _selected.Id);
         Refresh();
     }
@@ -131,9 +134,10 @@ public sealed partial class LibraryWindow : Window
         string[] words = (_search.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         IEnumerable<Game> games = _shelf switch
         {
-            Shelf.Recent => _all.Where(g => g.LastPlayed is not null).OrderByDescending(g => g.LastPlayed).Take(40),
-            Shelf.Favorites => _all.Where(g => g.Favorite),
-            _ => _all.Where(g => _system is null || g.System == _system),
+            Shelf.Recent => _all.Where(g => g.LastPlayed is not null).Sorted(GameOrder.RecentlyPlayed).Take(40),
+            Shelf.Favorites => _all.Where(g => g.Favorite).Sorted(_order),
+            Shelf.Collection => _all.Where(g => Current?.Games.Contains(g.Id) == true).Sorted(_order),
+            _ => _all.Where(g => _system is null || g.System == _system).Sorted(_order),
         };
         _shown = [.. games.Where(g => words.All(w => g.Title.Contains(w, StringComparison.CurrentCultureIgnoreCase)))];
         if (_selected is null || !_shown.Contains(_selected)) _selected = _shown.FirstOrDefault();
@@ -188,7 +192,7 @@ public sealed partial class LibraryWindow : Window
         _rail.Children.Add(new LogoView(2) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(20, 30, 0, 30) });
         void Entry(string name, int count, bool current, Action choose)
         {
-            var text = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { new TextBlock { Text = name, FontSize = 21 } } };
+            var text = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { new TextBlock { Text = name, FontSize = 21, TextTrimming = TextTrimming.CharacterEllipsis } } };
             var number = new TextBlock { Text = count.ToString(), FontSize = 16, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(number, 1);
             text.Children.Add(number);
@@ -202,11 +206,15 @@ public sealed partial class LibraryWindow : Window
         Entry("All games", _all.Count, _shelf == Shelf.All && _system is null, () => Choose(Shelf.All, null));
         Entry("Recently played", Math.Min(40, _all.Count(g => g.LastPlayed is not null)), _shelf == Shelf.Recent, () => Choose(Shelf.Recent, null));
         Entry("Favorites", _all.Count(g => g.Favorite), _shelf == Shelf.Favorites, () => Choose(Shelf.Favorites, null));
+        void Tool(string name, Action open) { var b = Flat("rail", new TextBlock { Text = name, FontSize = 19 }, open); b.Tag = name; _rail.Children.Add(b); }
+        _rail.Children.Add(new Border { Height = 18 });
+        foreach (var collection in _collections)
+            Entry(collection.Name, _all.Count(g => collection.Games.Contains(g.Id)), Current?.Id == collection.Id, () => { _collection = collection.Id; Choose(Shelf.Collection, null); });
+        Tool("New collection", NewCollection);
         _rail.Children.Add(new Border { Height = 18 });
         foreach (var system in Enum.GetValues<SystemId>())
             Entry(ControlNames.Of(system), _all.Count(g => g.System == system), _shelf == Shelf.All && _system == system, () => Choose(Shelf.All, system));
         _rail.Children.Add(new Border { Height = 18 });
-        void Tool(string name, Action open) { var b = Flat("rail", new TextBlock { Text = name, FontSize = 19 }, open); b.Tag = name; _rail.Children.Add(b); }
         Tool("Join a nearby game", JoinGame);
         Tool("Controls", () => _ = Launch(["--controls"], null));
         Tool("Settings", ShowSettings);
@@ -215,7 +223,8 @@ public sealed partial class LibraryWindow : Window
 
     private void FillRows()
     {
-        _heading.Text = _shelf switch { Shelf.Recent => "Recently played", Shelf.Favorites => "Favorites", _ => _system is { } s ? ControlNames.Of(s) : "All games" };
+        _heading.Text = _shelf switch { Shelf.Recent => "Recently played", Shelf.Favorites => "Favorites", Shelf.Collection => Current?.Name ?? "", _ => _system is { } s ? ControlNames.Of(s) : "All games" };
+        ShowOrderBar();
         _middle.Children.Clear();
         if (_shown.Count == 0) { _middle.Children.Add(EmptyShelf()); return; }
         _rows.ItemsSource = _shown.Chunk(_columns).ToList();
@@ -242,6 +251,7 @@ public sealed partial class LibraryWindow : Window
         string title = none ? "Add your games" : "Nothing here yet";
         string text = none ? "Choose the folder that holds your games. RichEMU plays games for Nintendo, Sega, Sony and Microsoft consoles and handhelds. It reads the files and never changes them."
             : !string.IsNullOrWhiteSpace(_search.Text) ? "No game matches that search." : _shelf == Shelf.Favorites ? "Press Favorite on a game to keep it here."
+            : _shelf == Shelf.Collection ? "Choose a game anywhere in your library, then Collections, to put it here."
             : _shelf == Shelf.Recent ? "Games you play will show up here." : $"No {_heading.Text} games were found in your folders.";
         var panel = new StackPanel { Spacing = 14, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(26, 60, 0, 0) };
         panel.Children.Add(new TextBlock { Text = title, FontSize = 30, FontWeight = FontWeight.Bold });
@@ -298,6 +308,7 @@ public sealed partial class LibraryWindow : Window
             {
                 Flat("plain", ShortcutService.Available ? "Create desktop shortcut" : "Create desktop shortcut (Windows only)", () => CreateShortcut(game)),
                 Flat("plain", game.Favorite ? "Remove from favorites" : "Favorite", () => { _db.SetFavorite(game.Id, !game.Favorite); Reload(); FocusSelected(); }),
+                Flat("plain", "Collections", () => ChooseCollections(game)),
                 Flat("plain", "Edit details", () => EditDetails(game)),
                 Flat("plain", "Fix a wrong match", () => FixMatch(game)),
             },
@@ -323,6 +334,7 @@ public sealed partial class LibraryWindow : Window
         Fact("Genre", game.Genre);
         Fact("Players", game.Players);
         Fact("Region", game.Region);
+        Fact("Collections", string.Join(", ", _collections.Where(c => c.Games.Contains(game.Id)).Select(c => c.Name)));
         Fact("Played", game.LastPlayed is null ? "" : game.PlayTime.TotalMinutes < 1 ? "Less than a minute" : game.PlayTime.TotalHours < 1 ? $"{game.PlayTime.TotalMinutes:0} minutes" : $"{game.PlayTime.TotalHours:0.0} hours");
         panel.Children.Add(facts);
         if (game.Description.Length > 0) panel.Children.Add(Text(game.Description, 16));

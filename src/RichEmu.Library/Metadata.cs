@@ -58,6 +58,7 @@ public sealed partial class MetadataService : IDisposable
             File.Delete(ArtPath(gameId, kind));
             File.Delete(Path.Combine(folder, kind + ".none"));
         }
+        File.Delete(BoxAddressPath(gameId));
     }
 
     /// <summary>Fills in whatever is missing. Returns false if the network could not be reached.</summary>
@@ -82,25 +83,52 @@ public sealed partial class MetadataService : IDisposable
         string path = ArtPath(game.Id, kind), none = Path.Combine(_artFolder, game.Id, kind + ".none");
         if (File.Exists(path) || game.DatabaseName.Length == 0) return true;
         if (File.Exists(none) && DateTime.UtcNow - File.GetLastWriteTimeUtc(none) < RetryMissingAfter) return true;
+        var (online, url, data) = await FindArtAsync(game, kind, cancel);
+        if (url is not null)
+        {
+            AtomicFile.Write(path, data!);
+            if (kind == ArtKind.Box) AtomicFile.Write(BoxAddressPath(game.Id), Encoding.UTF8.GetBytes(url));
+        }
+        return online;
+    }
+
+    private string BoxAddressPath(string gameId) => Path.Combine(_artFolder, gameId, "box.url");
+
+    /// <summary>Where the game's box art is on the web, for programs that fetch it themselves; null if there is none or it can't be reached.</summary>
+    public async Task<string?> FindBoxAddressAsync(Game game, CancellationToken cancel)
+    {
+        string known = BoxAddressPath(game.Id), none = Path.Combine(_artFolder, game.Id, ArtKind.Box + ".none");
+        if (File.Exists(known)) return await File.ReadAllTextAsync(known, cancel);
+        if (game.DatabaseName.Length == 0 || File.Exists(none) && DateTime.UtcNow - File.GetLastWriteTimeUtc(none) < RetryMissingAfter) return null;
+        var (_, url, _) = await FindArtAsync(game, ArtKind.Box, cancel);
+        if (url is not null) AtomicFile.Write(known, Encoding.UTF8.GetBytes(url));
+        return url;
+    }
+
+    /// <summary>Looks through the places a picture may be. Remembers when it is in none of them.</summary>
+    private async Task<(bool Online, string? Url, byte[]? Data)> FindArtAsync(Game game, ArtKind kind, CancellationToken cancel)
+    {
         string folder = kind switch { ArtKind.Box => "Named_Boxarts", ArtKind.Title => "Named_Titles", _ => "Named_Snaps" };
         string system = ThumbnailFolders[game.System];
         string main = $"https://raw.githubusercontent.com/libretro-thumbnails/{system.Replace(' ', '_')}/master/{folder}/";
         string backup = $"https://thumbnails.libretro.com/{Uri.EscapeDataString(system)}/{folder}/";
         string[] names = [.. ArtNames(game.DatabaseName)];
-        foreach (string url in names.Select(n => main + Uri.EscapeDataString(n) + ".png").Append(backup + Uri.EscapeDataString(names[0]) + ".png"))
+        foreach (string address in names.Select(n => main + Uri.EscapeDataString(n) + ".png").Append(backup + Uri.EscapeDataString(names[0]) + ".png"))
         {
+            string url = address;
             var (answer, data) = await GetAsync(url, cancel);
             // Some entries only hold the name of another file that has the picture.
             if (data is { Length: > 4 and < 300 } && !IsPng(data) && Encoding.UTF8.GetString(data).Trim() is var other && other.EndsWith(".png") && !other.Contains('/'))
-                (answer, data) = await GetAsync(url[..(url.LastIndexOf('/') + 1)] + Uri.EscapeDataString(other), cancel);
-            if (answer == Answer.Offline) return false;
-            if (answer == Answer.Later) return true; // leave no mark, so it is tried again another time
-            if (data is null || !IsPng(data)) continue;
-            AtomicFile.Write(path, data);
-            return true;
+            {
+                url = url[..(url.LastIndexOf('/') + 1)] + Uri.EscapeDataString(other);
+                (answer, data) = await GetAsync(url, cancel);
+            }
+            if (answer == Answer.Offline) return (false, null, null);
+            if (answer == Answer.Later) return (true, null, null); // leave no mark, so it is tried again another time
+            if (data is not null && IsPng(data)) return (true, url, data);
         }
-        AtomicFile.Write(none, []);
-        return true;
+        AtomicFile.Write(Path.Combine(_artFolder, game.Id, kind + ".none"), []);
+        return (true, null, null);
     }
 
     private static bool IsPng(byte[] data) => data.Length > 8 && data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G';

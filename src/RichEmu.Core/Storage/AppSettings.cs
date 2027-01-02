@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 namespace RichEmu.Core.Storage;
 
 public enum ScaleMode { Fit, WholePixels, Stretch }
+/// <summary>How the games on a shelf are sorted.</summary>
+public enum GameOrder { Title, RecentlyPlayed, RecentlyAdded, MostPlayed, Released, Console }
 
 public sealed record AppSettings
 {
@@ -12,6 +14,8 @@ public sealed record AppSettings
     public ScaleMode Scale { get; init; } = ScaleMode.Fit;
     public bool Smooth { get; init; }
     public int Volume { get; init; } = 100;
+    /// <summary>How many lines tall recorded videos are: 720 or 1080.</summary>
+    public int RecordingHeight { get; init; } = 1080;
     /// <summary>1, 2 or 4 times the console's own resolution.</summary>
     public int N64Scale { get; init; } = 2;
     public int PspScale { get; init; } = 2;
@@ -35,6 +39,8 @@ public sealed record AppSettings
     /// <summary>What other players see when playing together. Empty means the computer's name.</summary>
     public string PlayerName { get; init; } = "";
 
+    public GameOrder LibraryOrder { get; init; } = GameOrder.Title;
+
     public static AppSettings Load(string path)
     {
         try { return File.Exists(path) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new() : new(); }
@@ -52,7 +58,14 @@ public sealed record AppSettings
 public sealed class AppPaths(string root)
 {
     public static AppPaths Default { get; } = new(Environment.GetEnvironmentVariable("RICHEMU_HOME")
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RichEMU"));
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RichEMU")) { Recordings = RecordingsFolder() };
+
+    private static string RecordingsFolder()
+    {
+        string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        return Environment.GetEnvironmentVariable("RICHEMU_HOME") is { } home ? Path.Combine(home, "recordings")
+            : Path.Combine(videos.Length > 0 ? videos : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "RichEMU");
+    }
 
     public string Root { get; } = root;
     public string Library => Path.Combine(Root, "library.db");
@@ -72,4 +85,6 @@ public sealed class AppPaths(string root)
     /// <summary>A newer version's installer, waiting to be run.</summary>
     public string Updates => Path.Combine(Root, "updates");
     public string Badges => Path.Combine(Root, "badges");
+    /// <summary>Recorded videos: a folder among the person's own videos, where they are easy to find.</summary>
+    public string Recordings { get; init; } = Path.Combine(root, "recordings");
 }

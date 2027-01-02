@@ -9,12 +9,14 @@ public sealed class DiscTray
 {
     private readonly IEmulatorCore _core;
     private readonly Disc _started;
+    private readonly Func<Disc, string> _ready;
 
     /// <param name="discs">The game's discs in order; empty for games that aren't on a disc that can be changed.</param>
-    /// <param name="started">The file that the engine has loaded.</param>
-    public DiscTray(IEmulatorCore core, IReadOnlyList<Disc> discs, string started)
+    /// <param name="started">The disc that the engine has loaded.</param>
+    /// <param name="ready">Gives the file to play for a disc, which is another one if the disc is packed.</param>
+    public DiscTray(IEmulatorCore core, IReadOnlyList<Disc> discs, string started, Func<Disc, string>? ready = null)
     {
-        _core = core;
+        (_core, _ready) = (core, ready ?? (d => d.Path));
         var disc = discs.FirstOrDefault(d => d.Path == started) ?? new Disc(1, started, "");
         Discs = core.DiscsInside > 1 ? [.. Enumerable.Range(0, core.DiscsInside).Select(i => disc with { Number = i + 1, Inside = i })] : discs;
         Current = _started = Discs.FirstOrDefault(d => d.Path == started) ?? disc;
@@ -30,7 +32,7 @@ public sealed class DiscTray
     private void Put(Disc disc, bool openLid)
     {
         if (disc == Current) return;
-        _core.InsertDisc(disc.Path, disc.Inside, openLid);
+        _core.InsertDisc(_ready(disc), disc.Inside, openLid);
         Current = disc;
     }
 

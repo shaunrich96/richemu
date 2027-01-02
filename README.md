@@ -26,6 +26,14 @@ No other console needs a BIOS file; a real PlayStation, Saturn or Dreamcast one 
 
 PS Vita games have to be `.vpk` or `.zip` files, and can only be saved inside the game. PlayStation 3 games can be a decrypted `.iso`, an encrypted one with its `.dkey` file next to it, a folder as on the disc, or a `.pkg` with its `.rap` file next to it; they too can only be saved inside the game, and need a fast computer. See `docs/superpowers/specs` for the design.
 
+Games can stay packed in `.zip` or `.7z` files. Cartridge games start straight away. A disc is unpacked the first time it is played, and the copy is
+kept in RichEMU's own folder so that the next start is quick; once those copies take more than 30 GB, the ones played longest ago are removed. Files locked with a password, and discs that are a
+folder of files rather than an image, can't be played packed.
+
+## The library
+**Sort by** orders every shelf by title, when you last played, when a game was added, play time, release date or console. **New collection** makes a shelf of your own;
+choose a game and then **Collections** to put it there. Deleting a collection never deletes its games.
+
 ## PlayStation games on several discs
 When a game asks for another disc, open the pause menu and choose **Change disc**. RichEMU recognizes the discs of a game by their names, such as
 `Some Game (Disc 1).cue` and `Some Game (Disc 2).cue`, in one folder or anywhere in the library. A `.pbp` file that holds all discs works too.
@@ -39,6 +47,11 @@ Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, e
 Wi-Fi range that share no network, using Wi-Fi Direct. Everyone needs their own copy of the game. Progress is saved on the device of whoever offered the game.
 
 Each device runs the whole game, and only button presses are sent (see `src/RichEmu.Coop/CoopSession.cs`).
+
+## Recording
+On Windows, press F9 during a game, or choose **Record video** in the pause menu, and again to stop. Videos are MP4 files in `Videos\RichEMU` with the game's
+picture and sound. Menus, pop-ups and the time spent paused aren't in them. A small red light in the corner of the screen shows that the game is being recorded.
+Windows' own encoder makes them, on the graphics card where it can. Settings has a smaller size for slower computers.
 
 ## Updates
 Every change on `main` that passes its checks is published as a release with a Windows installer. Installed copies look

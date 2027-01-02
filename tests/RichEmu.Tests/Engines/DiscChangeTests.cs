@@ -162,4 +162,24 @@ public sealed class DiscChangeTests : IDisposable
         Assert.StartsWith("BOOT = cdrom:\\RICH_000.02", DiscRead(core));
         Assert.Equal(2, tray.Current!.Number);
     }
+
+    [Fact]
+    public void Packed_discs_are_found_and_unpacked_when_they_are_put_in()
+    {
+        foreach (var (name, file) in new[] { ("Game (Disc 1)", _one), ("Game (Disc 2)", _two) })
+        {
+            using var zip = System.IO.Compression.ZipFile.Open(Path.Combine(_folder.Path, name + ".zip"), System.IO.Compression.ZipArchiveMode.Create);
+            System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, file, "game.iso");
+        }
+        string path = Path.Combine(_folder.Path, "Game (Disc 1).zip"), cache = Path.Combine(_folder.Path, "cache");
+        string Ready(Disc disc) => PackedGames.Ready(disc.Path, SystemId.Ps1, disc.GameId, cache);
+        var discs = DiscSet.Find(path, RomIdentifier.Identify(path)!.Id, []);
+        Assert.Equal(["ps1-rich00001", "ps1-rich00002"], discs.Select(d => d.GameId));
+        using var core = Engine.Open(SystemId.Ps1, Ready(discs[0]), _folder);
+        var tray = new DiscTray(core, discs, path, Ready);
+        core.Run(60);
+        tray.Insert(tray.Discs[1]);
+        core.Run(600);
+        Assert.StartsWith("BOOT = cdrom:\\RICH_000.02", DiscRead(core));
+    }
 }
