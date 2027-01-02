@@ -286,8 +286,8 @@ void Host::OnSound(const float* stereo, u32 frames, u32 rate) {
   }
 }
 
-void Host::OnVibration(u32 pad, float large, float small) {
-  if(pad < 2) rich::pads[pad].strong = (uint16_t)(std::clamp(large, 0.f, 1.f) * 65535), rich::pads[pad].weak = (uint16_t)(std::clamp(small, 0.f, 1.f) * 65535);
+void Host::OnVibration(u32 pad, float strong, float weak) {
+  if(pad < 2) rich::pads[pad].strong = (uint16_t)(std::clamp(strong, 0.f, 1.f) * 65535), rich::pads[pad].weak = (uint16_t)(std::clamp(weak, 0.f, 1.f) * 65535);
 }
 
 extern "C" {

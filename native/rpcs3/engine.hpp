@@ -16,7 +16,7 @@ struct Controller {
 };
 
 Controller controller(int player);
-void setRumble(int player, uint8_t large, uint8_t small);
+void setRumble(int player, uint8_t strong, uint8_t weak);
 
 std::string text(localized_string_id id, const char* argument);
 std::u32string text32(localized_string_id id, const char* argument);

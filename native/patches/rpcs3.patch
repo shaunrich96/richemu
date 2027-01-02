@@ -144,10 +144,10 @@ index 8f79b7c..a5f298d 100644
  	ensure(::ResumeThread(reinterpret_cast<HANDLE>(+m_thread)) != static_cast<DWORD>(-1));
  #elif defined(__APPLE__)
 diff --git a/buildfiles/cmake/FindZLIB.cmake b/buildfiles/cmake/FindZLIB.cmake
-index ef511d3..b307d00 100644
+index ef511d3..9667c3a 100644
 --- a/buildfiles/cmake/FindZLIB.cmake
 +++ b/buildfiles/cmake/FindZLIB.cmake
-@@ -1,24 +1,31 @@
+@@ -1,24 +1,33 @@
 -if(USE_SYSTEM_ZLIB)
 -    list(REMOVE_ITEM CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
 -    find_package(ZLIB)
@@ -202,6 +202,8 @@ index ef511d3..b307d00 100644
 +            INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/3rdparty/zlib/zlib;${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib")
 +    endif()
 +    set(ZLIB_FOUND TRUE)
++    # libpng runs the compiler by itself, with these folders
++    set(ZLIB_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/3rdparty/zlib/zlib;${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib")
 +endif()
 diff --git a/rpcs3/CMakeLists.txt b/rpcs3/CMakeLists.txt
 index b3d25be..0932652 100644

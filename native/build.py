@@ -243,7 +243,7 @@ def build_pcsx2(extra):
     # DISABLE_ADVANCE_SIMD builds the graphics code for several kinds of processor and picks the right one when it starts.
     run("cmake", "-S", source, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DDISABLE_ADVANCE_SIMD=ON", *[f"-D{name}=OFF" for name in off],
         f"-DCMAKE_PREFIX_PATH={libraries.as_posix()}", f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
-    run("cmake", "--build", out, "--target", "richemu_pcsx2", "--parallel", JOBS)
+    run("cmake", "--build", out, "--target", "richemu_pcsx2", "--parallel", JOBS, "--", "-k", "0")  # all mistakes at once
     dist = publish(out, "richemu_pcsx2")
     resources = dist / "resources/pcsx2"
     shutil.rmtree(resources, ignore_errors=True)
@@ -273,7 +273,7 @@ def build_rpcs3(extra):
         "-DWITH_LLVM=ON", "-DSTATIC_LINK_LLVM=ON", *[f"-D{name}={'OFF' if windows else 'ON'}" for name in ("USE_SYSTEM_ZLIB", "USE_SYSTEM_LIBPNG")],
         *([f"-DLLVM_DIR={(out / 'llvm/llvm_build/lib/cmake/llvm').as_posix()}"] if windows else []),
         f"-DRICHEMU_NATIVE_DIR={(ROOT / 'native').as_posix()}", *extra)
-    run("cmake", "--build", out, "--target", "richemu_rpcs3", "--parallel", JOBS)
+    run("cmake", "--build", out, "--target", "richemu_rpcs3", "--parallel", JOBS, "--", "-k", "0")  # all mistakes at once
     dist = publish(out, "richemu_rpcs3")
     resources = dist / "resources/rpcs3"
     shutil.rmtree(resources, ignore_errors=True)

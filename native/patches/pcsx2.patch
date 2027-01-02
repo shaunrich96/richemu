@@ -233,7 +233,7 @@ index 5f8b2ba..56a7cb1 100644
  
  #undef SHADERC_FUNCTIONS
 diff --git a/pcsx2/Host.h b/pcsx2/Host.h
-index a487ffe..a4f0dae 100644
+index a487ffe..44d1a5f 100644
 --- a/pcsx2/Host.h
 +++ b/pcsx2/Host.h
 @@ -22,6 +22,12 @@ class SettingsInterface;
@@ -244,7 +244,7 @@ index a487ffe..a4f0dae 100644
 +	// Pixels are RGBA, without the border. They come from the graphics thread, one frame late.
 +	void OnPicture(const u8* pixels, u32 pitch, u32 width, u32 height, float aspect);
 +	void OnSound(const float* stereo, u32 frames, u32 sample_rate);
-+	void OnVibration(u32 pad, float large, float small);
++	void OnVibration(u32 pad, float strong, float weak);
 +
  	/// Typical durations for OSD messages.
  	static constexpr float OSD_CRITICAL_ERROR_DURATION = 20.0f;

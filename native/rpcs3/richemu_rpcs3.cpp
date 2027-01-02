@@ -609,8 +609,8 @@ richemu::Controller richemu::controller(int player) {
   return controllers[player];
 }
 
-void richemu::setRumble(int player, uint8_t large, uint8_t small) {
-  if(player < RICH_MAX_PLAYERS) rich::pads[player].strong = (uint16_t)(large * 257), rich::pads[player].weak = (uint16_t)(small * 257);
+void richemu::setRumble(int player, uint8_t strong, uint8_t weak) {
+  if(player < RICH_MAX_PLAYERS) rich::pads[player].strong = (uint16_t)(strong * 257), rich::pads[player].weak = (uint16_t)(weak * 257);
 }
 
 // RPCS3 calls this while it waits for something that may need the console's thread.
