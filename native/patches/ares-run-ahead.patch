@@ -1,0 +1,174 @@
+diff --git a/ares/ares/ares.hpp b/ares/ares/ares.hpp
+--- a/ares/ares/ares.hpp
++++ b/ares/ares/ares.hpp
+@@ -72,6 +72,9 @@ namespace ares {
+   extern atomic<bool> _runAhead;
+   inline auto runAhead() -> bool { return _runAhead; }
+   inline auto setRunAhead(bool runAhead) -> void { _runAhead = runAhead; }
++
++  //RichEMU: draws pictures but leaves the sound alone, for frames that are shown early and then taken back
++  inline bool silent = false;
+ }
+ 
+ /// ares elects to use the reserved C++ `register` identifier liberally in a few different areas so that it can more
+diff --git a/ares/ares/node/audio/stream.hpp b/ares/ares/node/audio/stream.hpp
+--- a/ares/ares/node/audio/stream.hpp
++++ b/ares/ares/node/audio/stream.hpp
+@@ -24,7 +24,7 @@ struct Stream : Audio {
+ 
+   template<typename... P>
+   auto frame(P&&... p) -> void {
+-    if(runAhead()) return;
++    if(runAhead() || silent) return;
+     f64 samples[sizeof...(p)] = {f64(std::forward<P>(p))...};
+     write(samples);
+   }
+diff --git a/ares/md/controller/control-pad/control-pad.cpp b/ares/md/controller/control-pad/control-pad.cpp
+--- a/ares/md/controller/control-pad/control-pad.cpp
++++ b/ares/md/controller/control-pad/control-pad.cpp
+@@ -59,3 +59,13 @@ auto ControlPad::readData() -> Data {
+ auto ControlPad::writeData(n8 data) -> void {
+   select = data.bit(6);
+ }
++
++auto ControlPad::serialize(serializer& s) -> void {
++  s(select);
++  s(yHold);
++  s(upLatch);
++  s(downLatch);
++  s(xHold);
++  s(leftLatch);
++  s(rightLatch);
++}
+diff --git a/ares/md/controller/control-pad/control-pad.hpp b/ares/md/controller/control-pad/control-pad.hpp
+--- a/ares/md/controller/control-pad/control-pad.hpp
++++ b/ares/md/controller/control-pad/control-pad.hpp
+@@ -13,6 +13,7 @@ struct ControlPad : Controller {
+   auto poll() -> void override;
+   auto readData() -> Data override;
+   auto writeData(n8 data) -> void override;
++  auto serialize(serializer&) -> void override;
+ 
+ private:
+   n1 select = 1;
+diff --git a/ares/md/controller/controller.hpp b/ares/md/controller/controller.hpp
+--- a/ares/md/controller/controller.hpp
++++ b/ares/md/controller/controller.hpp
+@@ -27,6 +27,7 @@ struct Controller {
+   virtual auto poll() -> void {}
+   virtual auto readData() -> Data { return {0x7f, 0x7f}; }
+   virtual auto writeData(n8 data) -> void {}
++  virtual auto serialize(serializer&) -> void {}
+ };
+ 
+ #include "port.hpp"
+diff --git a/ares/md/controller/fighting-pad/fighting-pad.cpp b/ares/md/controller/fighting-pad/fighting-pad.cpp
+--- a/ares/md/controller/fighting-pad/fighting-pad.cpp
++++ b/ares/md/controller/fighting-pad/fighting-pad.cpp
+@@ -107,3 +107,16 @@ auto FightingPad::writeData(n8 data) -> void {
+ 
+   select = data.bit(6);
+ }
++
++auto FightingPad::serialize(serializer& s) -> void {
++  Thread::serialize(s);
++  s(select);
++  s(counter);
++  s(timeout);
++  s(yHold);
++  s(upLatch);
++  s(downLatch);
++  s(xHold);
++  s(leftLatch);
++  s(rightLatch);
++}
+diff --git a/ares/md/controller/fighting-pad/fighting-pad.hpp b/ares/md/controller/fighting-pad/fighting-pad.hpp
+--- a/ares/md/controller/fighting-pad/fighting-pad.hpp
++++ b/ares/md/controller/fighting-pad/fighting-pad.hpp
+@@ -18,6 +18,7 @@ struct FightingPad : Controller, Thread {
+   auto poll() -> void override;
+   auto readData() -> Data override;
+   auto writeData(n8 data) -> void override;
++  auto serialize(serializer&) -> void override;
+ 
+ private:
+   n1  select = 1;
+diff --git a/ares/md/controller/port.cpp b/ares/md/controller/port.cpp
+--- a/ares/md/controller/port.cpp
++++ b/ares/md/controller/port.cpp
+@@ -57,4 +57,6 @@ auto ControllerPort::serialize(serializer& s) -> void {
+   s(serialControl);
+   s(serialTxBuffer);
+   s(serialRxBuffer);
++  //RichEMU: states that hold whole threads are only used for run-ahead, where the controller must go back too
++  if(!scheduler.getSynchronize() && device) device->serialize(s);
+ }
+diff --git a/ares/sfc/controller/controller.hpp b/ares/sfc/controller/controller.hpp
+--- a/ares/sfc/controller/controller.hpp
++++ b/ares/sfc/controller/controller.hpp
+@@ -20,6 +20,7 @@ struct Controller {
+   auto iobit(n1 data) -> void;
+   virtual auto data() -> n2 { return 0; }
+   virtual auto latch(n1 data) -> void {}
++  virtual auto serialize(serializer&) -> void {}
+ };
+ 
+ #include "port.hpp"
+diff --git a/ares/sfc/controller/gamepad/gamepad.cpp b/ares/sfc/controller/gamepad/gamepad.cpp
+--- a/ares/sfc/controller/gamepad/gamepad.cpp
++++ b/ares/sfc/controller/gamepad/gamepad.cpp
+@@ -78,3 +78,14 @@ auto Gamepad::latch(n1 data) -> void {
+     }
+   }
+ }
++
++auto Gamepad::serialize(serializer& s) -> void {
++  s(latched);
++  s(counter);
++  s(yHold);
++  s(upLatch);
++  s(downLatch);
++  s(xHold);
++  s(leftLatch);
++  s(rightLatch);
++}
+diff --git a/ares/sfc/controller/gamepad/gamepad.hpp b/ares/sfc/controller/gamepad/gamepad.hpp
+--- a/ares/sfc/controller/gamepad/gamepad.hpp
++++ b/ares/sfc/controller/gamepad/gamepad.hpp
+@@ -16,6 +16,7 @@ struct Gamepad : Controller {
+ 
+   auto data() -> n2;
+   auto latch(n1 data) -> void;
++  auto serialize(serializer&) -> void override;
+ 
+ private:
+   n1 latched;
+diff --git a/ares/sfc/controller/port.cpp b/ares/sfc/controller/port.cpp
+--- a/ares/sfc/controller/port.cpp
++++ b/ares/sfc/controller/port.cpp
+@@ -44,4 +44,6 @@ auto ControllerPort::allocate(string name) -> Node::Peripheral {
+ }
+ 
+ auto ControllerPort::serialize(serializer& s) -> void {
++  //RichEMU: states that hold whole threads are only used for run-ahead, where the controller must go back too
++  if(!scheduler.getSynchronize() && device) device->serialize(s);
+ }
+diff --git a/nall/nall/serializer.hpp b/nall/nall/serializer.hpp
+--- a/nall/nall/serializer.hpp
++++ b/nall/nall/serializer.hpp
+@@ -152,6 +152,15 @@ struct serializer {
+     if(_data) delete[] _data;
+   }
+ 
++  //RichEMU: the same as one u8 after the other, but fast enough to do with whole thread stacks in every frame
++  auto bytes(u8* data, u32 size) -> serializer& {
++    reserve(_size + size);
++    if(writing()) memory::copy(_data + _size, data, size);
++    if(reading()) memory::copy(data, _data + _size, size);
++    _size += size;
++    return *this;
++  }
++
+ private:
+   template<typename T> auto integer(T& value) -> serializer& {
+     enum : u32 { size = std::is_same<bool, T>::value ? 1 : sizeof(T) };

@@ -14,6 +14,7 @@ public class DumpRoms
             File.WriteAllBytes(Path.Combine(folder, system + rom.Extension), rom.Data);
         }
         File.WriteAllBytes(Path.Combine(folder, "LightGun.nes"), LightGunRom.Build(20, 12, showHits: true));
+        File.WriteAllBytes(Path.Combine(folder, "Six.md"), TestRom.GenesisSixButtons());
         File.WriteAllBytes(Path.Combine(folder, "Psp.elf"), PspTestProgram.Build());
     }
 }

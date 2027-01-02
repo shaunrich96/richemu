@@ -41,6 +41,12 @@ When a game asks for another disc, open the pause menu and choose **Change disc*
 The discs share one memory card. Saves that each disc had on a card of its own before are copied to it, and the old cards stay in the
 `saves` folder as `battery-before-sharing.sav`. Save states remember which disc was in the console.
 
+## Button response
+Modern screens react later than an old TV did. To make up for that, NES, SNES, Genesis, Game Boy, Game Boy Color and Game Boy Advance games show what a button does one
+frame (a sixtieth of a second) sooner than the console would. **Settings > Button response**, or **Display and sound** in the pause menu, can make that two frames or turn it off.
+The engine runs each frame, looks one or two frames ahead with the buttons as they are, shows that picture, and goes back (`run_ahead` in `native/include/richemu_core.h`).
+The game itself and its sound are exactly as without it. It is off while playing together and while the NES light gun is in use, and is lowered for a game that the computer can't run fast enough.
+
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses
 **Play with someone nearby**; the others choose **Join a nearby game**. RichEMU finds devices on the same network, and on Windows also devices within

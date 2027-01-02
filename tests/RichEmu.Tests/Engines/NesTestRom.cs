@@ -6,7 +6,8 @@ namespace RichEmu.Tests.Engines;
 /// </summary>
 public static class NesTestRom
 {
-    public static byte[] Build()
+    /// <param name="late">How many frames pass before the screen shows that A is held, as in most real games: 0 to 2.</param>
+    public static byte[] Build(int late = 0)
     {
         var code = new List<byte>();
         void Emit(params byte[] bytes) => code.AddRange(bytes);
@@ -21,11 +22,12 @@ public static class NesTestRom
         int loop = code.Count;
         WaitForVblank();
         Emit(0xE6, 0x10);                                                   // INC $10
+        Emit(0xA5, 0x12, 0x85, 0x13, 0xA5, 0x11, 0x85, 0x12);               // what A was one and two frames ago
         Store(1, 0x4016); Store(0, 0x4016);
         Emit(0xAD, 0x16, 0x40, 0x29, 0x01, 0x85, 0x11);                     // LDA $4016 AND #1 STA $11
         Store(0x3F, 0x2006); Store(0x00, 0x2006);
         Emit(0xA5, 0x10, 0x4A, 0x4A, 0x29, 0x03, 0x09, 0x20);               // color = (counter/4 & 3) | $20, never red
-        Emit(0xA6, 0x11, 0xF0, 0x02, 0xA9, 0x16);                           // if A is held, color = red
+        Emit(0xA6, (byte)(0x11 + late), 0xF0, 0x02, 0xA9, 0x16);                           // if A is held, color = red
         Emit(0x8D, 0x07, 0x20);                                             // STA $2007
         Store(0, 0x2006); Store(0, 0x2006);
         Emit(0xA5, 0x10, 0x8D, 0x00, 0x60);                                 // LDA $10 STA $6000

@@ -146,6 +146,7 @@ public sealed unsafe partial class PlayerHost
             if (!saved) Show("Your settings could not be saved", "", null);
             _settings = AppSettings.Load(_request.Paths.Settings).For(_game.System, _ownSettings.Load(_game.Id));
             _shownFrame = ulong.MaxValue;
+            ApplyResponse();
             if (_audio != null) SDL_SetAudioStreamGain(_audio, _settings.Volume / 100f);
             _menu.Refresh();
         }
@@ -182,6 +183,11 @@ public sealed unsafe partial class PlayerHost
             // A CRT has a softness of its own, so there this makes no difference.
             new("Look") { Enabled = !television || _settings.Filter < ScreenFilter.Crt, Value = () => _settings.Smooth ? "Smooth" : "Sharp", Adjust = _ => Smooth(!_settings.Smooth) },
             new("Volume") { Value = () => $"{_settings.Volume}%", Adjust = d => ChangeAll(s => s with { Volume = Math.Clamp(s.Volume + d * 5, 0, 100) }) },
+            .. _game.System.CanRespondFaster() && _coop is null ? (MenuItem[])[new("Button response")
+            {
+                Value = () => _settings.RunAhead switch { <= 0 => "Same as the console", 1 => "Faster", _ => "Fastest" },
+                Adjust = d => { _response.Restart(); ChangeAll(s => s with { RunAhead = Math.Clamp(s.RunAhead + d, 0, ResponseLimit.Most) }); },
+            }] : [],
         ]) { Hint = "Left and right to change     B Back" };
     }
 

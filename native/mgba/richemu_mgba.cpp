@@ -2,6 +2,8 @@
 #include <mgba/core/blip_buf.h>
 #include <mgba/core/core.h>
 #include <mgba/core/log.h>
+#include <mgba/internal/gb/gb.h>
+#include <mgba/internal/gba/gba.h>
 #include <mgba-util/vfs.h>
 
 #include <richemu_host.hpp>
@@ -14,14 +16,79 @@ std::vector<uint8_t> rom;
 std::vector<color_t> screen;
 bool shaking = false;
 
+// A second console that runs a little ahead of the first, for showing early what the game will draw. See "run_ahead" in richemu_core.h.
+mCore* ahead = nullptr;
+std::vector<color_t> aheadScreen;
+std::vector<uint8_t> aheadState;
+
 void quiet(mLogger*, int, mLogLevel, const char* format, va_list arguments) {
   if(getenv("RICHEMU_LOG")) vfprintf(stderr, format, arguments), fputc('\n', stderr);
 }
 mLogger logger = {quiet, nullptr};
 mRumble rumble = {[](mRumble*, int on) { if(on) shaking = true; }};
+mRumble noRumble = {[](mRumble*, int) {}};
 
 // In the order of the bits the consoles use.
 constexpr int Keys[] = {RICH_A, RICH_B, RICH_SELECT, RICH_START, RICH_RIGHT, RICH_LEFT, RICH_UP, RICH_DOWN, RICH_R, RICH_L};
+
+mCore* start(mPlatform platform, std::vector<color_t>& picture, const void* save, size_t saveSize, mRumble* motor) {
+  auto made = mCoreCreate(platform);
+  made->init(made);
+  mCoreInitConfig(made, nullptr);
+  mCoreConfigSetDefaultIntValue(&made->config, "sgb.borders", 0);
+  mCoreConfigSetDefaultIntValue(&made->config, "volume", 0x100);
+  mCoreLoadConfig(made);
+  picture.assign(256 * 224, 0);
+  made->setVideoBuffer(made, picture.data(), 256);
+  made->setAudioBufferSize(made, 2048);
+  if(made->loadROM(made, VFileFromConstMemory(rom.data(), rom.size()))) {
+    made->loadSave(made, VFileMemChunk(save, saveSize));
+    made->setPeripheral(made, mPERIPH_RUMBLE, motor);
+    made->reset(made);
+    return made;
+  }
+  mCoreConfigDeinit(&made->config);
+  made->deinit(made);
+  return nullptr;
+}
+
+void stop(mCore*& used) {
+  if(!used) return;
+  used->unloadROM(used);
+  mCoreConfigDeinit(&used->config);
+  used->deinit(used);
+  used = nullptr;
+}
+
+// States leave out what is in the cartridge's save memory.
+void copySaveMemory() {
+  if(console == RICH_GBA) {
+    auto& from = ((GBA*)core->board)->memory.savedata;
+    auto& to = ((GBA*)ahead->board)->memory.savedata;
+    if(from.data && to.data && from.type == to.type) memcpy(to.data, from.data, GBASavedataSize(&from));
+  } else {
+    auto from = (GB*)core->board, to = (GB*)ahead->board;
+    if(from->memory.sram && to->memory.sram && from->sramSize == to->sramSize) memcpy(to->memory.sram, from->memory.sram, from->sramSize);
+  }
+}
+
+// Returns whether aheadScreen holds the picture the game will show in that many frames if the buttons stay as they are.
+bool lookAhead(int frames, uint32_t keys) {
+  if(!ahead) {
+    void* save = nullptr;
+    size_t size = core->savedataClone(core, &save);
+    ahead = start(core->platform(core), aheadScreen, save, size, &noRumble);
+    free(save);
+    if(!ahead) return false;
+  }
+  aheadState.resize(core->stateSize(core));
+  if(!core->saveState(core, aheadState.data()) || !ahead->loadState(ahead, aheadState.data())) return false;
+  copySaveMemory();
+  ahead->setKeys(ahead, keys);
+  while(frames--) ahead->runFrame(ahead);
+  blip_clear(ahead->getAudioChannel(ahead, 0)), blip_clear(ahead->getAudioChannel(ahead, 1));
+  return true;
+}
 
 bool readByte(uint32_t address, uint8_t& value) {
   // Addresses follow rcheevos' console memory maps.
@@ -68,32 +135,17 @@ int rich_load(int system, const char* rom_path, const uint8_t* save, size_t save
     return rich::fail("The save file for this game is damaged.");
   }
 
-  core = mCoreCreate(platform);
-  core->init(core);
+  file->close(file);
+  core = start(platform, screen, save, save_size, &rumble);
+  if(!core) return rich::fail("The game could not be loaded.");
   console = system;
-  mCoreInitConfig(core, nullptr);
-  mCoreConfigSetDefaultIntValue(&core->config, "sgb.borders", 0);
-  mCoreConfigSetDefaultIntValue(&core->config, "volume", 0x100);
-  mCoreLoadConfig(core);
-  screen.assign(256 * 224, 0);
-  core->setVideoBuffer(core, screen.data(), 256);
-  core->setAudioBufferSize(core, 2048);
-  if(!core->loadROM(core, file)) return rich::fail("The game could not be loaded.");
-  auto memory = VFileMemChunk(save, save_size);
-  core->loadSave(core, memory);
-  core->setPeripheral(core, mPERIPH_RUMBLE, &rumble);
-  core->reset(core);
   for(int side = 0; side < 2; side++) blip_set_rates(core->getAudioChannel(core, side), core->frequency(core), rich::sampleRate);
   return 1;
 }
 
 void rich_unload(void) {
-  if(core) {
-    core->unloadROM(core);
-    mCoreConfigDeinit(&core->config);
-    core->deinit(core);
-    core = nullptr;
-  }
+  stop(ahead);
+  stop(core);
   console = -1;
   rom.clear();
   rich::clear();
@@ -110,12 +162,15 @@ void rich_run_frame(void) {
   core->runFrame(core);
   rich::pads[0].strong = rich::pads[0].weak = shaking ? 0xC000 : 0;
 
+  const int early = std::clamp(atoi(rich::option("run_ahead", "0").c_str()), 0, RICH_MAX_RUN_AHEAD);
+  const auto& shown = early && lookAhead(early, keys) ? aheadScreen : screen;
+
   unsigned width, height;
   core->desiredVideoDimensions(core, &width, &height);
   rich::pixels.resize((size_t)width * height);
   for(unsigned y = 0; y < height; y++)
     for(unsigned x = 0; x < width; x++) {
-      uint32_t color = screen[y * 256 + x];  // red in the low byte
+      uint32_t color = shown[y * 256 + x];  // red in the low byte
       rich::pixels[y * width + x] = 0xff000000 | (color & 0xff) << 16 | (color & 0xff00) | (color >> 16 & 0xff);
     }
   rich::width = width, rich::height = height;
