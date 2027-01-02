@@ -179,6 +179,8 @@ bool InitializeOnce() {
 	g_Config.bSoftwareRendering = false;
 	g_Config.iGPUBackend = (int)GPUBackend::VULKAN;
 	g_Config.iInternalResolution = scale;
+	g_Config.bReplaceTextures = host.Option("hd_textures", "") == "1";
+	g_Config.bSaveNewTextures = false;
 	g_Config.bAutoUpgradeFirmware = false;
 	g_Config.bEnableWlan = false;
 	g_Config.iLanguage = PSP_SYSTEMPARAM_LANGUAGE_ENGLISH;

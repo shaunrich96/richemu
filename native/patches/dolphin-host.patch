@@ -218,3 +218,47 @@
  
    // Update channels and set the status bit if there's new data
    for (u32 i = 0; i != MAX_SI_CHANNELS; ++i)
+--- a/Source/Core/Core/GeckoCodeConfig.cpp
++++ b/Source/Core/Core/GeckoCodeConfig.cpp
+@@ -13,6 +13,8 @@
+ #include "Common/StringUtil.h"
+ #include "Core/CheatCodes.h"
+ 
++bool RichEmuWantsCode(const char* kind, const std::string& name);
++
+ namespace Gecko
+ {
+ std::expected<std::vector<GeckoCode>, int> DownloadCodes(std::string_view gametdb_id)
+@@ -197,6 +199,10 @@
+     }
+   }
+ 
++  // RichEMU only offers widescreen and 60 fps, and says which of these codes the person chose.
++  for (GeckoCode& code : gcodes)
++    code.enabled = RichEmuWantsCode("Gecko", code.name);
++
+   return gcodes;
+ }
+ 
+--- a/Source/Core/Core/ActionReplay.cpp
++++ b/Source/Core/Core/ActionReplay.cpp
+@@ -44,6 +44,8 @@
+ #include "Core/Debugger/PPCDebugInterface.h"
+ #include "Core/PowerPC/MMU.h"
+ 
++bool RichEmuWantsCode(const char* kind, const std::string& name);
++
+ namespace ActionReplay
+ {
+ enum
+@@ -260,6 +262,10 @@
+     }
+   }
+ 
++  // RichEMU only offers widescreen and 60 fps, and says which of these codes the person chose.
++  for (ARCode& code : codes)
++    code.enabled = RichEmuWantsCode("ActionReplay", code.name);
++
+   return codes;
+ }
+ 

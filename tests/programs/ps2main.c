@@ -1,4 +1,4 @@
-/* PlayStation 2, main processor. Every frame: counter + 1 in memory, a blue picture with a green square; holding Circle turns it red. */
+/* PlayStation 2, main processor. Every frame: counter + 1 in memory, a blue picture with a green square and a textured one; holding Circle turns it red. */
 typedef volatile unsigned u32;
 #define R32(a) (*(u32*)(0xB0000000 + (a)))
 #define MEMORY ((u32*)0xA0150000)
@@ -15,6 +15,25 @@ static u32* square(u32* to, unsigned color, int x, int y, int width, int height)
   to = put(to, 0x01, color, 0x3F800000);
   to = put(to, 0x05, x << 4 | y << 20, 0);
   return put(to, 0x05, (x + width) << 4 | (y + height) << 20, 0);
+}
+
+/* A 16x16 texture of vertical stripes, sent to the graphics chip and drawn 64x64 in the middle of the top. */
+static u32* texture(u32* to) {
+  to = put(to, 0x50, 0, 0x3000 | 1 << 16);
+  to = put(to, 0x51, 0, 0);
+  to = put(to, 0x52, 16, 16);
+  to = put(to, 0x53, 0, 0);
+  for(int i = 0; i < 128; i++) to = put(to, 0x54, i & 1 ? 0x80FFFFFF : 0x80808080, i & 1 ? 0x80FFFFFF : 0x80808080);
+  to = put(to, 0x3F, 0, 0);
+  to = put(to, 0x06, 0x3000 | 1 << 14 | 4 << 26 | 4u << 30, 4 >> 2 | 1 << 2 | 1 << 3);
+  to = put(to, 0x14, 0, 0);
+  to = put(to, 0x00, 6 | 1 << 4 | 1 << 8, 0);
+  to = put(to, 0x01, 0x80808080, 0x3F800000);
+  to = put(to, 0x03, 0, 0);
+  to = put(to, 0x05, 288 << 4 | 32 << 20, 0);
+  to = put(to, 0x03, 16 << 4 | 16 << 20, 0);
+  to = put(to, 0x05, 352 << 4 | 96 << 20, 0);
+  return put(to, 0x00, 6, 0);
 }
 
 __attribute__((section(".start"))) void main(void) {
@@ -44,6 +63,7 @@ __attribute__((section(".start"))) void main(void) {
     to = put(to, 0x00, 6, 0);
     to = square(to, red ? 0x800000FF : 0x80FF0000, 0, 0, 640, 448);
     to = square(to, 0x8000FF00, 32, 32, 64, 64);
+    to = texture(to);
     unsigned rows = (to - PACKET) / 4;
     PACKET[0] = 0x8000 | (rows - 1); PACKET[1] = 0x10000000; PACKET[2] = 0xE; PACKET[3] = 0;
     R32(0xA010) = (unsigned)PACKET & 0x1FFFFFFF;

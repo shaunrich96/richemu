@@ -29,6 +29,12 @@ public sealed record AppSettings
     public int Ps3Scale { get; init; } = 1;
     /// <summary>Draws SNES pictures dot by dot. About three times slower, and only a handful of games look different.</summary>
     public bool SnesAccurate { get; init; }
+    /// <summary>A wide picture in games that were made for a 4:3 television, where a patch or the engine can give one. Off, as on the console.</summary>
+    public bool Widescreen { get; init; }
+    /// <summary>60 pictures a second in games that ran at 30, where someone made a patch for it. Off, as on the console.</summary>
+    public bool SixtyFps { get; init; }
+    /// <summary>Use the texture packs that the person added. Without one this changes nothing.</summary>
+    public bool HdTextures { get; init; } = true;
     /// <summary>A few early Genesis games misbehave with the 6-button pad.</summary>
     public bool GenesisSixButtons { get; init; } = true;
     /// <summary>Shows the running game on the player's Discord profile.</summary>
@@ -59,6 +65,7 @@ public sealed record AppSettings
         (game.Detail is { } detail ? WithDetail(system, detail) : this) with
         {
             Scale = game.Scale ?? Scale, Smooth = game.Smooth ?? Smooth, Filter = game.Filter ?? Filter, SnesAccurate = game.SnesAccurate ?? SnesAccurate,
+            Widescreen = game.Widescreen ?? Widescreen, SixtyFps = game.SixtyFps ?? SixtyFps, HdTextures = game.HdTextures ?? HdTextures,
         };
 
     public static AppSettings Load(string path)
@@ -97,6 +104,8 @@ public sealed class AppPaths(string root)
     public string Cache => Path.Combine(Root, "cache");
     /// <summary>System files of the consoles that can't start without them. The person puts them here.</summary>
     public string Bios => Path.Combine(Root, "bios");
+    /// <summary>The PCSX2 project's collection of widescreen and 60 fps patches, as downloaded.</summary>
+    public string Ps2Patches => Path.Combine(Root, "ps2-patches.zip");
     /// <summary>A newer version's installer, waiting to be run.</summary>
     public string Updates => Path.Combine(Root, "updates");
     public string Badges => Path.Combine(Root, "badges");

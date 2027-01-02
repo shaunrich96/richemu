@@ -34,13 +34,11 @@ public static partial class DiscIdentifier
         {
             switch (type)
             {
-                case ".rvz" or ".wia": return GameCube(Head(file, 0x58, 0x80));
-                case ".ciso": return GameCube(Head(file, 0x8000, 0x80));
-                case ".gcz": return GameCube(GczStart(file));
+                case ".rvz" or ".wia" or ".ciso" or ".gcz": return GameCube(GameCubeStart(path, file));
                 case ".cdi": return Cdi(file);
                 case ".pbp": return Eboot(file);
             }
-            if (type is ".iso" or ".gcm" && GameCube(Head(file, 0, 0x80)) is { } found) return found;
+            if (type is ".iso" or ".gcm" && GameCube(GameCubeStart(path, file)) is { } found) return found;
             if (type is ".iso" or ".xiso" && Xbox(file) is { } xbox) return xbox;
             if (type == ".xiso") return null;
             if (type == ".cso") using (var disc = PspFiles.OpenDisc(path)) return FromTrack(disc);
@@ -51,6 +49,15 @@ public static partial class DiscIdentifier
         catch (Exception e) when (e is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException) { }
         return null;
     }
+
+    /// <summary>The first 128 bytes of a GameCube disc, which name the game and its version, from any kind of image.</summary>
+    internal static byte[] GameCubeStart(string path, Stream file) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".rvz" or ".wia" => Head(file, 0x58, 0x80),
+        ".ciso" => Head(file, 0x8000, 0x80),
+        ".gcz" => GczStart(file),
+        _ => Head(file, 0, 0x80),
+    };
 
     private const long XboxPart = 0x18300000; // where the game part starts on a whole disc
 

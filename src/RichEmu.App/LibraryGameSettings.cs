@@ -44,9 +44,11 @@ public sealed partial class LibraryWindow
         if (game.System == SystemId.Snes)
             content.AddRange([Own("SNES picture", SnesChoices, general.SnesAccurate, own.SnesAccurate, (s, v) => s with { SnesAccurate = v }),
                 Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work.")]);
+        content.Add(GameEnhancements(game, (label, usual, current, set) => Own(label, OnOff, usual, current, set), general, own, change => { if (!store.Change(game.Id, change)) SayBriefly("Your settings could not be saved"); }));
         content.AddRange([Note("Changes count from the next time you start the game."),
             Flat("plain", "Use the same settings as other games", () => { if (!store.Change(game.Id, _ => new())) SayBriefly("Your settings could not be saved"); ShowGameSettings(game); }),
             Flat("plain", "Close", CloseOverlay)]);
         OpenOverlay("Settings for this game", [.. content]);
+        _settingsGame = game;
     }
 }

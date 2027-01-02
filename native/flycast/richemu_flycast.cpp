@@ -4,6 +4,7 @@
 #include "types.h"
 #include "audio/audiostream.h"
 #include "cfg/option.h"
+#include "cheats.h"
 #include "emulator.h"
 #include "hw/maple/maple_cfg.h"
 #include "hw/maple/maple_devs.h"
@@ -168,8 +169,16 @@ void onVblank(Event, void*) {
 void configure() {
   config::ThreadedRendering = false;
   config::DSPEnabled = true;
+  config::CustomTextures = rich::option("hd_textures") == "1";
   config::RendererType = RenderType::Vulkan;
   config::RenderResolution = 480 * std::clamp(atoi(rich::option("dreamcast_scale", "1").c_str()), 1, 6);
+  if(rich::option("dreamcast_widescreen") == "1") {
+    // Flycast knows how to make some games draw a wide picture themselves. For the others it shows what lies beside the usual one.
+    config::WidescreenGameHacks = true;
+    cheatManager.reset(settings.content.gameId);
+    if(cheatManager.isWidescreen()) config::ScreenStretching.override(134);  // 4:3 to 16:9
+    else config::Widescreen = true;
+  }
   for(int port = 0; port < 4; port++) {
     config::MapleMainDevices[port] = MDT_SegaController;
     config::MapleExpansionDevices[port][0] = port == 0 ? MDT_SegaVMU : MDT_None;
@@ -259,7 +268,7 @@ std::string getFlashSavePath(const std::string& prefix, const std::string& name)
 std::string findNaomiBios(const std::string&) { return ""; }
 std::string getSavestatePath(int, bool) { return ""; }
 std::string getShaderCachePath(const std::string& name) { return folder() + "/" + name; }
-std::string getTextureLoadPath(const std::string& game) { return folder() + "/textures/" + game + "/"; }
+std::string getTextureLoadPath(const std::string& game) { return folder() + "/textures/" + rich::option("game", game) + "/"; }
 std::string getTextureDumpPath() { return folder() + "/textures/"; }
 std::string getScreenshotsPath() { return folder(); }
 void saveScreenshot(const std::string&, const std::vector<u8>&) {}

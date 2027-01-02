@@ -24,6 +24,7 @@ public sealed partial class LibraryWindow
     private void OpenOverlay(string title, params Control[] content)
     {
         StopLooking();
+        _settingsGame = null;
         if (!_overlay.IsVisible) _focusBeforeOverlay = FocusManager?.GetFocusedElement();
         var panel = new StackPanel { Spacing = 14, Margin = new Thickness(34, 28, 34, 32) };
         panel.Children.Add(new TextBlock { Text = title, FontSize = 32, FontWeight = FontWeight.Bold });
@@ -93,6 +94,7 @@ public sealed partial class LibraryWindow
             .. DetailSystems.Select(c => Choice($"{c.Name} detail", DetailChoices(c.System), settings.DetailFor(c.System)!.Value, v => Keep(s => s.WithDetail(c.System, v)))),
             Choice("SNES picture", SnesChoices, settings.SnesAccurate, v => Keep(s => s with { SnesAccurate = v })),
             Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
+            .. GeneralEnhancements(settings, Keep),
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             Head("Console BIOS files"),
@@ -119,6 +121,7 @@ public sealed partial class LibraryWindow
     private static string Credits => $"""
         RichEMU {Program.Version}
         NES, SNES, Genesis and Nintendo 64 games run on ares (ISC license). PSP games run on PPSSPP (GPL 2.0 or later), Game Boy, Game Boy Color and Game Boy Advance games on mGBA (MPL 2.0), DS games on melonDS (GPL 3.0 or later), PlayStation games on PCSX-ReARMed (GPL 2.0 or later), Saturn games on Ymir (GPL 3.0), Dreamcast games on Flycast (GPL 2.0 or later), GameCube games on Dolphin (GPL 2.0 or later), Xbox games on xemu (GPL 2.0), PS Vita games on Vita3K (GPL 2.0 or later), PlayStation 2 games on PCSX2 (GPL 3.0 or later) and PlayStation 3 games on RPCS3 (GPL 2.0). RichEMU as a whole is under the GPL, version 3, and its source code must be offered to anyone you give it to.
+        Widescreen and 60 fps patches for PlayStation 2 games are downloaded from the PCSX2 project, which collects them from their many authors. Those for GameCube games come with Dolphin.
         Playing together uses LiteNetLib (MIT license).
         Trophies by RetroAchievements (rcheevos, MIT license).
         Game names and details from libretro-database (CC BY-SA 4.0), artwork from the libretro thumbnails project, descriptions from Wikipedia (CC BY-SA 4.0).
