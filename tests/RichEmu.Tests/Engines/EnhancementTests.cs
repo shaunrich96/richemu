@@ -8,12 +8,19 @@ namespace RichEmu.Tests.Engines;
 public sealed class EnhancementTests : IDisposable
 {
     private readonly TempFolder _folder = new();
-    public void Dispose() => _folder.Dispose();
+    private NativeCore? _last;
+
+    /// <summary>In the app every game has a process of its own. Here the options would stay for the next test.</summary>
+    public void Dispose()
+    {
+        foreach (string name in new[] { "gamecube_codes", "gamecube_widescreen", "dreamcast_widescreen", "ps2_patch_folder", "ps2_patches", "ps2_cycle_rate", "hd_textures" }) _last?.SetOption(name, "");
+        _folder.Dispose();
+    }
 
     private NativeCore Start(SystemId system, string game, string bios, params (string Name, string Value)[] options)
     {
         Assert.NotEmpty(Engine.Folder);
-        var core = (NativeCore)CoreFactory.Create(system);
+        var core = _last = (NativeCore)CoreFactory.Create(system);
         foreach (var (name, value) in options) core.SetOption(name, value);
         try { core.Load(game, new CorePaths(CoreFactory.ResourceFolder, _folder.Path, bios), []); }
         catch { core.Dispose(); throw; }
@@ -40,19 +47,21 @@ public sealed class EnhancementTests : IDisposable
             $Infinite Lives
             """);
         string game = Write(SystemId.GameCube);
+        double normal;
         using (var plain = Start(SystemId.GameCube, game, "", ("gamecube_codes", ""), ("gamecube_widescreen", "")))
         {
             Assert.Equal(0u, Word(plain, 0x200100));
-            Assert.InRange(plain.Video.Aspect, 1.2, 1.5);
+            normal = plain.Video.Aspect;
+            Assert.InRange(normal, 1.2, 1.5);
         }
         using (var wide = Start(SystemId.GameCube, game, "", ("gamecube_codes", "ActionReplay:16:9 Widescreen [Somebody]"), ("gamecube_widescreen", "patch")))
         {
             Assert.Equal(0x44332211u, Word(wide, 0x200100));
             Assert.Equal(0u, Word(wide, 0x200104));
-            Assert.InRange(wide.Video.Aspect, 1.65, 1.95);
+            Assert.Equal(normal * 4 / 3, wide.Video.Aspect, 2);
         }
         using var view = Start(SystemId.GameCube, game, "", ("gamecube_codes", ""), ("gamecube_widescreen", "view"));
-        Assert.InRange(view.Video.Aspect, 1.65, 1.95);
+        Assert.Equal(normal * 4 / 3, view.Video.Aspect, 2);
         Assert.Equal(0u, Word(view, 0x200100));
     }
 

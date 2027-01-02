@@ -28,7 +28,7 @@ public sealed partial class LibraryWindow
     [
         Choice("Widescreen in PlayStation 2, GameCube and Dreamcast games", OnOff, settings.Widescreen, v => keep(s => s with { Widescreen = v })),
         Choice("60 fps in PlayStation 2 and GameCube games", OnOff, settings.SixtyFps, v => keep(s => s with { SixtyFps = v })),
-        Note("These only change games that someone made a patch for. GameCube and Dreamcast games without a widescreen patch show more at the sides instead. Each game's own settings say what there is for it."),
+        Note("60 fps, and widescreen on the PlayStation 2, only work in games that someone made a patch for. Other GameCube and Dreamcast games show more at the sides when widescreen is on. Each game's own settings say what there is for it, and take HD texture packs."),
     ];
 
     /// <summary>Fills itself in when the game has been looked at.</summary>
