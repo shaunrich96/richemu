@@ -11,6 +11,21 @@ index 0b1f6fc..40fee98 100644
  	target_include_directories(3rdparty_feralinteractive SYSTEM INTERFACE feralinteractive/lib)
  	target_compile_definitions(3rdparty_feralinteractive INTERFACE -DGAMEMODE_AVAILABLE)
  	target_link_libraries(3rdparty_feralinteractive INTERFACE feralinteractive)
+diff --git a/3rdparty/llvm/CMakeLists.txt b/3rdparty/llvm/CMakeLists.txt
+index 008af3e..8a8ac7f 100644
+--- a/3rdparty/llvm/CMakeLists.txt
++++ b/3rdparty/llvm/CMakeLists.txt
+@@ -85,7 +85,9 @@ if(WITH_LLVM)
+ 		# For Windows x86 (not Windows AArch64) only when BUILD_LLVM is enabled and
+ 		# for Linux x86 (not Linux AArch64) even if BUILD_LLVM is disabled (precompiled llvm used)
+ 		if(LLVM_USE_INTEL_JITEVENTS OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND COMPILER_X86))
+-			list (APPEND LLVM_ADDITIONAL_LIBS IntelJITEvents)
++			if(TARGET LLVMIntelJITEvents) # Ubuntu's LLVM is built without it
++				list (APPEND LLVM_ADDITIONAL_LIBS IntelJITEvents)
++			endif()
+ 		endif()
+ 
+ 		# For Linux even if BUILD_LLVM is disabled (precompiled llvm used)
 diff --git a/Utilities/File.cpp b/Utilities/File.cpp
 index 4e640e2..d80b95a 100644
 --- a/Utilities/File.cpp
@@ -130,6 +145,63 @@ index 8f79b7c..a5f298d 100644
  	ensure(m_thread);
  	ensure(::ResumeThread(reinterpret_cast<HANDLE>(+m_thread)) != static_cast<DWORD>(-1));
  #elif defined(__APPLE__)
+diff --git a/buildfiles/cmake/FindZLIB.cmake b/buildfiles/cmake/FindZLIB.cmake
+index ef511d3..f3b6936 100644
+--- a/buildfiles/cmake/FindZLIB.cmake
++++ b/buildfiles/cmake/FindZLIB.cmake
+@@ -1,24 +1,28 @@
+-if(USE_SYSTEM_ZLIB)
+-    list(REMOVE_ITEM CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
+-    find_package(ZLIB)
+-    list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
+-else()
+-    if(NOT TARGET ZLIB::ZLIB)
+-        add_library(ZLIB::ZLIB STATIC IMPORTED GLOBAL)
+-        if(MSVC)
+-            # On MSVC, zlib builds as zs.lib (Release) / zsd.lib (Debug) in per-config subdirectories
+-            set_target_properties(ZLIB::ZLIB PROPERTIES
+-                IMPORTED_LOCATION_RELEASE         "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/Release/zs.lib"
+-                IMPORTED_LOCATION_DEBUG           "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/Debug/zsd.lib"
+-                IMPORTED_LOCATION_RELWITHDEBINFO  "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/RelWithDebInfo/zs.lib"
+-                IMPORTED_LOCATION_MINSIZEREL      "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/MinSizeRel/zs.lib")
+-        else()
+-            # On non-MSVC, zlib OUTPUT_NAME is "z" → libz.a
+-            set_target_properties(ZLIB::ZLIB PROPERTIES
+-                IMPORTED_LOCATION "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/libz.a")
+-        endif()
+-        set_target_properties(ZLIB::ZLIB PROPERTIES
+-            INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/3rdparty/zlib/zlib;${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib")
+-    endif()
+-    set(ZLIB_FOUND TRUE)
+-endif()
++if(USE_SYSTEM_ZLIB)
++    list(REMOVE_ITEM CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
++    find_package(ZLIB)
++    list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
++else()
++    if(NOT TARGET ZLIB::ZLIB)
++        add_library(ZLIB::ZLIB STATIC IMPORTED GLOBAL)
++        if(MSVC AND NOT CMAKE_CONFIGURATION_TYPES)
++            # With Ninja there is only one configuration
++            set_target_properties(ZLIB::ZLIB PROPERTIES
++                IMPORTED_LOCATION "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/zs.lib")
++        elseif(MSVC)
++            # On MSVC, zlib builds as zs.lib (Release) / zsd.lib (Debug) in per-config subdirectories
++            set_target_properties(ZLIB::ZLIB PROPERTIES
++                IMPORTED_LOCATION_RELEASE         "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/Release/zs.lib"
++                IMPORTED_LOCATION_DEBUG           "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/Debug/zsd.lib"
++                IMPORTED_LOCATION_RELWITHDEBINFO  "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/RelWithDebInfo/zs.lib"
++                IMPORTED_LOCATION_MINSIZEREL      "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/MinSizeRel/zs.lib")
++        else()
++            # On non-MSVC, zlib OUTPUT_NAME is "z" → libz.a
++            set_target_properties(ZLIB::ZLIB PROPERTIES
++                IMPORTED_LOCATION "${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib/libz.a")
++        endif()
++        set_target_properties(ZLIB::ZLIB PROPERTIES
++            INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/3rdparty/zlib/zlib;${CMAKE_BINARY_DIR}/3rdparty/zlib/zlib")
++    endif()
++    set(ZLIB_FOUND TRUE)
++endif()
 diff --git a/rpcs3/CMakeLists.txt b/rpcs3/CMakeLists.txt
 index b3d25be..0932652 100644
 --- a/rpcs3/CMakeLists.txt
@@ -156,8 +228,48 @@ index b3d25be..0932652 100644
  if (NOT ANDROID)
      add_subdirectory(rpcs3qt)
  endif()
+diff --git a/rpcs3/Emu/CPU/CPUTranslator.cpp b/rpcs3/Emu/CPU/CPUTranslator.cpp
+index 354ecef..a736850 100644
+--- a/rpcs3/Emu/CPU/CPUTranslator.cpp
++++ b/rpcs3/Emu/CPU/CPUTranslator.cpp
+@@ -260,7 +260,7 @@ llvm::Value* cpu_translator::bitcast(llvm::Value* val, llvm::Type* type, std::so
+ 	}
+ 
+ 	// Skip use iteration for values that don't have use lists
+-	if (source_val->hasUseList())
++	if (llvm_has_use_list(source_val))
+ 	{
+ 		for (llvm::Value* it_val : source_val->uses())
+ 		{
+@@ -285,7 +285,7 @@ llvm::Value* cpu_translator::bitcast(llvm::Value* val, llvm::Type* type, std::so
+ 				}
+ 
+ 				// Check if bci has use list before accessing use_begin()
+-				if (!bci->hasUseList())
++				if (!llvm_has_use_list(bci))
+ 				{
+ 					break;
+ 				}
+@@ -601,7 +601,7 @@ void cpu_translator::erase_stores(llvm::ArrayRef<llvm::Value*> args)
+ 	for (auto v : args)
+ 	{
+ 		// Skip use iteration for values that don't have use lists
+-		if (!v->hasUseList())
++		if (!llvm_has_use_list(v))
+ 			continue;
+ 
+ 		for (llvm::Value* i : v->uses())
+@@ -612,7 +612,7 @@ void cpu_translator::erase_stores(llvm::ArrayRef<llvm::Value*> args)
+ 			while (i && (bci = llvm::dyn_cast<llvm::CastInst>(i)) && bci->getOpcode() == llvm::Instruction::BitCast)
+ 			{
+ 				// Check if bci has use list before accessing use_begin()
+-				if (!bci->hasUseList())
++				if (!llvm_has_use_list(bci))
+ 					break;
+ 
+ 				i = *bci->use_begin();
 diff --git a/rpcs3/Emu/CPU/CPUTranslator.h b/rpcs3/Emu/CPU/CPUTranslator.h
-index 9702420..9c5bd13 100644
+index 9702420..03ff82f 100644
 --- a/rpcs3/Emu/CPU/CPUTranslator.h
 +++ b/rpcs3/Emu/CPU/CPUTranslator.h
 @@ -32,7 +32,9 @@
@@ -170,7 +282,24 @@ index 9702420..9c5bd13 100644
  #include "llvm/Analysis/SimplifyQuery.h"
  #include "llvm/Analysis/ConstantFolding.h"
  #include "llvm/Analysis/ValueTracking.h"
-@@ -4383,7 +4385,11 @@ template <typename T1, typename T2, typename T3>
+@@ -62,6 +64,16 @@
+ // Helper function
+ llvm::Value* peek_through_bitcasts(llvm::Value*);
+ 
++// LLVM 21 and newer don't keep track of who uses a constant
++inline bool llvm_has_use_list(const llvm::Value* v)
++{
++#if LLVM_VERSION_MAJOR >= 21
++	return v->hasUseList();
++#else
++	return v != nullptr;
++#endif
++}
++
+ inline bool llvm_has_terminator(const llvm::BasicBlock* bb)
+ {
+ #if LLVM_VERSION_MAJOR >= 23
+@@ -4383,7 +4395,11 @@ template <typename T1, typename T2, typename T3>
  		static_assert(depth <= llvm::MaxAnalysisRecursionDepth, "Depth parameter can only decrease search. Default is max.");
  
  		const llvm::SimplifyQuery SQ(m_module->getDataLayout());
@@ -182,6 +311,19 @@ index 9702420..9c5bd13 100644
  	}
  
  private:
+diff --git a/rpcs3/Emu/Cell/Modules/cellDmuxPamf.cpp b/rpcs3/Emu/Cell/Modules/cellDmuxPamf.cpp
+index d4862eb..69c3ef7 100644
+--- a/rpcs3/Emu/Cell/Modules/cellDmuxPamf.cpp
++++ b/rpcs3/Emu/Cell/Modules/cellDmuxPamf.cpp
+@@ -232,7 +232,7 @@ bool dmux_pamf_base::elementary_stream::process_pes_packet_data()
+ 		case state::pushing_au_queue:
+ 			if (!au_chunk.data.empty() || !au_chunk.cached_data.empty())
+ 			{
+-				if (!au_queue.push(au_chunk, std::bind_front(&dmux_pamf_base::on_fatal_error, &ctx)))
++				if (!au_queue.push(au_chunk, [this] { ctx.on_fatal_error(); }))
+ 				{
+ 					ctx.on_au_queue_full();
+ 					return false;
 diff --git a/rpcs3/Emu/Cell/PPUThread.cpp b/rpcs3/Emu/Cell/PPUThread.cpp
 index f9f236e..7ed690d 100644
 --- a/rpcs3/Emu/Cell/PPUThread.cpp

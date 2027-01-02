@@ -218,7 +218,7 @@ def build_pcsx2_libraries(extra):
                     "-DENABLE_GLSLANG_BINARIES=OFF", "-DSHADERC_ENABLE_SHARED_CRT=ON"],
     }
     for name, own in options.items():
-        out = sources / f"{name}-{RID}"
+        out = ROOT / f"build/pcsx2-{name}-{RID}"
         run("cmake", "-S", sources / name, "-B", out, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", "-DBUILD_SHARED_LIBS=OFF",
             f"-DCMAKE_INSTALL_PREFIX={installed.as_posix()}", f"-DCMAKE_PREFIX_PATH={installed.as_posix()}", *own, *extra)
         if name == "shaderc":
