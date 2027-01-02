@@ -25,11 +25,13 @@ UninstallDisplayIcon={app}\RichEMU.exe
 WizardStyle=modern
 WizardImageFile=side.bmp
 DisableWelcomePage=no
-; Lets an update replace files while RichEMU is open.
+; Every open RichEMU holds this mutex. Setup waits for it, so an update never closes a running game.
+AppMutex=RichEMU-Running
+; Offers to close anything else that is using RichEMU's files.
 CloseApplications=yes
 
 [Messages]
-WelcomeLabel2=This installs RichEMU, for playing your NES, SNES, Nintendo 64, Genesis and PSP games.%n%nYou supply your own games.
+WelcomeLabel2=This installs RichEMU, for playing games from Nintendo, Sega, Sony and Microsoft consoles and handhelds.%n%nYou supply your own games.
 FinishedLabel=RichEMU is installed. Open it and choose the folder that holds your games.
 
 [Tasks]
@@ -48,5 +50,17 @@ Name: "{autodesktop}\RichEMU"; Filename: "{app}\RichEMU.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\RichEMU.exe"; Description: "Open RichEMU"; Flags: nowait postinstall skipifsilent
+; When RichEMU updated itself, open it again.
+Filename: "{app}\RichEMU.exe"; Flags: nowait; Check: Reopen
+
+[UninstallDelete]
+; A downloaded update that was never installed.
+Type: filesandordirs; Name: "{userappdata}\RichEMU\updates"
 
 ; Saves, settings and artwork are in %APPDATA%\RichEMU. Uninstalling leaves them, so progress is never lost by accident.
+
+[Code]
+function Reopen: Boolean;
+begin
+  Result := ExpandConstant('{param:REOPEN|0}') = '1';
+end;

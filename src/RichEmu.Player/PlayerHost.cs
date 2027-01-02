@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using RichEmu.Achievements;
+using RichEmu.Coop;
 using RichEmu.Core;
+using RichEmu.Core.Discord;
 using RichEmu.Core.Input;
 using RichEmu.Core.Storage;
 using RichEmu.Library;
@@ -10,7 +12,7 @@ using static SDL.SDL3;
 
 namespace RichEmu.Player;
 
-public sealed record PlayRequest(Game Game, AppPaths Paths, string Version, bool Windowed = false, string? AchievementsHost = null);
+public sealed record PlayRequest(Game Game, AppPaths Paths, string Version, bool Windowed = false, string? AchievementsHost = null, CoopStart? Coop = null);
 
 /// <summary>Runs one game in its own fullscreen window until the player quits.</summary>
 public sealed unsafe partial class PlayerHost : IDisposable
@@ -27,6 +29,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private readonly PadManager _pads = new();
     private readonly RawPad[] _lastRaw = [new(), new(), new(), new()];
     private readonly InputMapper _padInput, _keyInput;
+    private readonly TouchPointer _touch = new();
     private readonly CombinedInput _input;
     private readonly Menu _menu = new();
     private readonly MenuNavigator _navigator = new();
@@ -39,6 +42,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private AchievementService? _achievements;
     private string? _achievementsProblem;
     private AppSettings _settings;
+    private DiscordPresence? _discord;
+    private readonly CoopSession? _coop;
 
     private SDL_Window* _window;
     private SDL_Renderer* _renderer;
@@ -58,33 +63,46 @@ public sealed unsafe partial class PlayerHost : IDisposable
     {
         (_request, _game) = (request, request.Game);
         _settings = AppSettings.Load(request.Paths.Settings);
+        // Consoles that are set up differently would not stay in step.
+        var options = request.Coop?.Options ?? new CoopOptions(_settings.N64Scale, _settings.SnesAccurate, _settings.GenesisSixButtons);
         _saves = new SaveStore(request.Paths.Saves);
         _mappings = new MappingStore(request.Paths.Controls);
         _mappings.Changed += () => _profiles.Clear();
         _padInput = new InputMapper(player => Profile(PadGuid(player), player));
         _keyInput = new InputMapper(player => Profile(MappingStore.Keyboard, player));
-        _input = new CombinedInput(_padInput, _keyInput);
+        _input = new CombinedInput(_padInput, _keyInput, _touch);
         _controls = new ControlsMenu(_mappings, _pads, _menu, _navigator, _script, (title, text) => Show(title, text, null)) { System = _game.System, GameId = _game.Id };
 
         var core = (NativeCore)CoreFactory.Create(_game.System);
-        core.SetOption("n64_quality", _settings.N64Scale switch { 1 => "SD", 2 => "HD", _ => "UHD" });
+        core.SetOption("n64_quality", options.N64Scale switch { 1 => "SD", 2 => "HD", _ => "UHD" });
         core.SetOption("psp_scale", _settings.PspScale.ToString());
-        core.SetOption("snes_accurate", _settings.SnesAccurate ? "true" : "false");
-        core.SetOption("genesis_pad", _settings.GenesisSixButtons ? "6" : "3");
+        core.SetOption("dreamcast_scale", _settings.DreamcastScale.ToString());
+        core.SetOption("gamecube_scale", _settings.GameCubeScale.ToString());
+        core.SetOption("xbox_scale", _settings.XboxScale.ToString());
+        core.SetOption("vita_scale", _settings.VitaScale.ToString());
+        core.SetOption("game", _game.Id); // an Xbox keeps saves on its hard disk, and every game gets its own; a PS Vita remembers what it installed
+        core.SetOption("gamecube_dual_core", "1"); // one game at a time, so it may use more of the processor
+        core.SetOption("snes_accurate", options.SnesAccurate ? "true" : "false");
+        core.SetOption("genesis_pad", options.GenesisSixButtons ? "6" : "3");
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
-        byte[] save = _saves.Read(_game.Id);
+        bool visiting = request.Coop is { IsHost: false }; // in someone else's game, whose progress is theirs
+        byte[] save = visiting ? [] : _saves.Read(_game.Id);
         string file = RomIdentifier.ForEngine(_game.Path, _game.System, _game.Id, request.Paths.Cache);
-        core.Load(file, new CorePaths(CoreFactory.ResourceFolder, request.Paths.PspMemoryStick), save);
+        core.Load(file, new CorePaths(CoreFactory.ResourceFolder, _game.System == SystemId.Psp ? request.Paths.PspMemoryStick : request.Paths.EngineFiles, request.Paths.Bios), save);
         _core = core;
-        _autoSaver = new AutoSaver(_core.GetSave, data => _saves.Write(_game.Id, data), save.Length > 0 ? save : _core.GetSave());
+        _autoSaver = new AutoSaver(visiting ? () => [] : _core.GetSave, data => _saves.Write(_game.Id, data), visiting ? [] : save.Length > 0 ? save : _core.GetSave());
+        if (request.Coop is null) return;
+        try { _coop = new CoopSession(request.Coop, new CoopLink(request.Coop), _core); }
+        catch { _core.Dispose(); throw; }
+        _coop.Notice += (title, text) => Show(title, text, null);
     }
 
     /// <summary>Returns null when the player quits normally, or a message explaining why the game could not run.</summary>
     public static string? Run(PlayRequest request)
     {
         if (!File.Exists(request.Game.Path)) return $"\"{request.Game.Title}\" is no longer at {request.Game.Path}.";
-        // Two copies of one game would overwrite each other's saves.
-        using var only = new Mutex(false, "RichEMU-" + request.Game.Id);
+        // Two copies of one game would overwrite each other's saves. Someone visiting another player's game saves nothing.
+        using var only = new Mutex(false, "RichEMU-" + request.Game.Id + (request.Coop is { IsHost: false } ? "-" + Environment.ProcessId : ""));
         try { if (!only.WaitOne(0)) return $"{request.Game.Title} is already running."; }
         catch (AbandonedMutexException) { } // the last run ended badly; the game is ours now
         var context = SynchronizationContext.Current;
@@ -108,7 +126,9 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _clock.Restart(); // loading can take a few seconds the first time graphics are prepared
         SynchronizationContext.SetSynchronizationContext(_context);
         OpenWindow();
-        StartAchievements();
+        if (_coop is { IsHost: false }) _achievementsProblem = "Trophies are only earned in games you host yourself.";
+        else StartAchievements();
+        if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System));
         while (!_quit)
         {
             var now = _clock.Elapsed;
@@ -119,6 +139,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
                 // Alt+Tab and the like: don't let a game run on while the player is elsewhere.
                 if (e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
                 _pads.Handle(e);
+                HandleTouch(e);
             }
             _context.Run();
             _pads.Read();
@@ -127,6 +148,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (_script?.Expected is { } expected && expected != (_menu.IsOpen ? "menu" : "game"))
                 throw new EmulationException($"Check failed: expected the {expected} on screen. {Timing}");
 
+            UpdateCoop(now);
             if (_menu.IsOpen || _controls.Waiting) UpdateMenu(now); else Play(now);
             if (_toasts.RemoveAll(t => now >= t.Until) > 0) _toastVersion++;
             long drawing = Stopwatch.GetTimestamp();
@@ -135,7 +157,40 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (_script?.Shot is { } file) SaveScreen(_renderer, file);
         }
         FinishUp();
-        if (_script is not null) Console.Error.WriteLine(Timing);
+        if (_script is not null) TestScript.Report(Timing + CoopReport);
+    }
+
+    private void HandleTouch(in SDL_Event e)
+    {
+        if (_game.System.HasTouchScreen() && HandleMouse(e)) return;
+        if (e.Type is not (SDL_EventType.SDL_EVENT_FINGER_DOWN or SDL_EventType.SDL_EVENT_FINGER_MOTION or SDL_EventType.SDL_EVENT_FINGER_UP or SDL_EventType.SDL_EVENT_FINGER_CANCELED)) return;
+        ulong finger = (ulong)e.tfinger.fingerID;
+        int width, height;
+        SDL_GetWindowSizeInPixels(_window, &width, &height);
+        float x = e.tfinger.x * width, y = e.tfinger.y * height; // SDL gives fractions of the window
+        switch (e.Type)
+        {
+            case SDL_EventType.SDL_EVENT_FINGER_DOWN: if (!_menu.IsOpen && !_controls.Waiting) _touch.Down(finger, x, y); break;
+            case SDL_EventType.SDL_EVENT_FINGER_MOTION: _touch.Move(finger, x, y); break;
+            default: _touch.Up(finger); break;
+        }
+    }
+
+    /// <summary>A mouse stands in for a finger on consoles with a touchscreen, for computers that have none.</summary>
+    private bool HandleMouse(in SDL_Event e)
+    {
+        const ulong mouse = ulong.MaxValue;
+        float density = SDL_GetWindowPixelDensity(_window);
+        switch (e.Type)
+        {
+            // SDL also reports every touch as a mouse, which HandleTouch has already seen.
+            case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN when e.button.which != SDL_TOUCH_MOUSEID && e.button.button == 1:
+                if (!_menu.IsOpen && !_controls.Waiting) _touch.Down(mouse, e.button.x * density, e.button.y * density);
+                return true;
+            case SDL_EventType.SDL_EVENT_MOUSE_MOTION when e.motion.which != SDL_TOUCH_MOUSEID: _touch.Move(mouse, e.motion.x * density, e.motion.y * density); return true;
+            case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP when e.button.which != SDL_TOUCH_MOUSEID && e.button.button == 1: _touch.Up(mouse); return true;
+            default: return false;
+        }
     }
 
     private (TimeSpan Game, TimeSpan Sound, TimeSpan Save, TimeSpan Draw, TimeSpan Show) _spent;
@@ -171,7 +226,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _renderer = _window == null ? null : SDL_CreateRenderer(_window, (byte*)null);
         if (_renderer == null) throw new EmulationException("The game window could not be opened. " + SDL_GetError());
         SDL_SetRenderVSync(_renderer, 1);
-        if (!_request.Windowed) SDL_HideCursor();
+        if (!_request.Windowed && !_game.System.HasTouchScreen()) SDL_HideCursor();
         SDL_DisableScreenSaver();
 
         var format = new SDL_AudioSpec { format = SDL_AudioFormat.SDL_AUDIO_S16LE, channels = 2, freq = _core.SampleRate };
@@ -220,18 +275,20 @@ public sealed unsafe partial class PlayerHost : IDisposable
         for (int ran = 0; _nextFrame <= time && ran < 4; ran++)
         {
             long start = Stopwatch.GetTimestamp();
-            _core.RunFrame(_input);
+            if (_coop is null) _core.RunFrame(_input);
+            else if (!RunTogether()) { _nextFrame = time; break; }
+            _touch.FrameDone();
             _spent.Game += Stopwatch.GetElapsedTime(start);
             start = Stopwatch.GetTimestamp();
             _achievements?.DoFrame();
             PlaySound();
             _spent.Sound += Stopwatch.GetElapsedTime(start);
-            _nextFrame += length;
+            _nextFrame += length * (_coop?.Pace ?? 1);
             _playedSeconds += length;
         }
         foreach (var pad in _pads.Pads)
         {
-            var (strong, weak) = _core.Rumble(pad.Player);
+            var (strong, weak) = _coop is null ? _core.Rumble(pad.Player) : pad.Player == 0 ? _core.Rumble(_coop.Player) : default;
             if (strong > 0 || weak > 0 || _rumbling) _pads.Rumble(pad.Player, strong, weak, Profile(pad.Guid, pad.Player).Settings.RumbleStrength);
             _rumbling = strong > 0 || weak > 0;
         }
@@ -283,6 +340,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         if (_picture != null)
         {
             var area = VideoLayout.Place(video.Width, video.Height, video.Aspect, width, height, _settings.Scale);
+            _touch.Picture = area;
             var target = new SDL_FRect { x = area.X, y = area.Y, w = area.Width, h = area.Height };
             SDL_RenderTexture(_renderer, _picture, null, &target);
         }
@@ -295,13 +353,13 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     private void DrawOverlay(int width, int height)
     {
-        string? prompt = _controls.Waiting ? _controls.Prompt : null;
+        string? prompt = _controls.Waiting ? _controls.Prompt : _menu.IsOpen ? null : _coop?.WaitingFor;
         if (!_menu.IsOpen && prompt is null && _toasts.Count == 0) { _drawn = (-1, 0, 0, null); return; }
         List<PadInput> pressed = _menu.Page?.ShowInputs == true ? [.. AllPads().SelectMany(p => p.Pressed()).Distinct()] : [];
         var state = (_menu.Version, _toastVersion, pressed.Aggregate(0, HashCode.Combine), prompt);
         if (state != _drawn || _overlaySize.Width == 0)
         {
-            _overlay.Draw(width, height, _game.Title, _menu.Page, prompt, "Wait five seconds to cancel", _toasts, pressed);
+            _overlay.Draw(width, height, _game.Title, _menu.Page, prompt, _controls.Waiting ? "Wait five seconds to cancel" : "The game goes on by itself when they are back", _toasts, pressed);
             if (_overlaySize != (_overlay.Width, _overlay.Height))
             {
                 if (_overlayTexture != null) SDL_DestroyTexture(_overlayTexture);
@@ -330,6 +388,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
 
     public void Dispose()
     {
+        _coop?.Dispose();
+        _discord?.Dispose();
         _achievements?.Dispose();
         _core.Dispose();
         _pads.Dispose();

@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/RichEmu.Achievements/RichEmu.Achievements.csproj" />
     <Project Path="src/RichEmu.App/RichEmu.App.csproj" />
+    <Project Path="src/RichEmu.Coop/RichEmu.Coop.csproj" />
     <Project Path="src/RichEmu.Core/RichEmu.Core.csproj" />
     <Project Path="src/RichEmu.Library/RichEmu.Library.csproj" />
     <Project Path="src/RichEmu.Native/RichEmu.Native.csproj" />

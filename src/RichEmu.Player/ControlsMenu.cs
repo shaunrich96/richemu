@@ -27,7 +27,11 @@ public sealed class ControlsMenu(MappingStore mappings, PadManager pads, Menu me
     public string Prompt { get; private set; } = "";
 
     /// <summary>How many controllers each console takes.</summary>
-    private int Players => System switch { SystemId.N64 => 4, SystemId.Psp => 1, _ => 2 };
+    private int Players => System switch
+    {
+        SystemId.N64 or SystemId.Dreamcast or SystemId.GameCube or SystemId.Xbox => 4,
+        SystemId.Psp or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds or SystemId.Vita => 1, _ => 2,
+     };
 
     private string EditGuid => _editKeyboard ? MappingStore.Keyboard : _pads.Pads.FirstOrDefault(p => p.Player == _editPlayer)?.Guid ?? "default";
     private MappingKey EditKey => new(EditGuid, _editPlayer, _editScope switch { 0 => MappingScope.ForGame(GameId!), 1 => MappingScope.ForSystem(System), _ => MappingScope.Default });
@@ -80,7 +84,7 @@ public sealed class ControlsMenu(MappingStore mappings, PadManager pads, Menu me
         foreach (var control in profile.Controls.Order())
         {
             bool turbo = Now().Turbo.Contains(control);
-            items.Add(new(ControlNames.Of(control))
+            items.Add(new(ControlNames.Of(control, System))
             {
                 Value = () => ControlNames.Of(Profile()[control]) + (turbo ? ", turbo" : ""),
                 Select = () => BeginRemap(control, add: false),
@@ -119,7 +123,7 @@ public sealed class ControlsMenu(MappingStore mappings, PadManager pads, Menu me
         return new("Controls", items) { ShowInputs = true, Hint = "A Change     X Add another     Y Original     B Back" };
     }
 
-    private MenuPage TurboPage() => new("Turbo buttons", [.. Profile().Controls.Order().Select(control => new MenuItem(ControlNames.Of(control))
+    private MenuPage TurboPage() => new("Turbo buttons", [.. Profile().Controls.Order().Select(control => new MenuItem(ControlNames.Of(control, System))
     {
         Value = () => Profile().Settings.Turbo.Contains(control) ? "On" : "Off",
         Adjust = _ =>
@@ -134,14 +138,14 @@ public sealed class ControlsMenu(MappingStore mappings, PadManager pads, Menu me
     {
         var current = Source();
         if (current is null) { _tell("No controller for this player", "Connect one, or switch the device to Keyboard."); return; }
-        Prompt = $"Press a button for {ControlNames.Of(control)}";
+        Prompt = $"Press a button for {ControlNames.Of(control, System)}";
         _remap = new RemapSession(_mappings, EditKey, System, GameId, control, add, current);
         _remapEnds = _now + TimeSpan.FromSeconds(5);
     }
 
     private MenuPage ConflictPage(RemapSession session, CaptureResult result)
     {
-        string button = ControlNames.Of(result.Input), others = string.Join(" and ", result.UsedBy.Select(ControlNames.Of));
+        string button = ControlNames.Of(result.Input), others = string.Join(" and ", result.UsedBy.Select(c => ControlNames.Of(c, System)));
         void Choose(ConflictChoice choice) { session.Resolve(choice); _menu.Back(); }
         return new($"Your {button} already does {ControlNames.Of(System)} {others}",
         [

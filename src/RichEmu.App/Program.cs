@@ -13,11 +13,24 @@ public static class Program
     public static int Main(string[] args)
     {
         var options = StartOptions.Parse(args);
+        bool alone = RunningMark.Set();
         if (options.Error is not null) { PlayerHost.ShowError("RichEMU", options.Error); return 2; }
         if (options.PlayFile is not null) return Play(FromFile(options.PlayFile), options, null);
         if (options.PlayId is not null) return PlayFromLibrary(options);
         if (options.Controls) { if (ControlsHost.Run(AppPaths.Default, options.Windowed) is { } problem) { PlayerHost.ShowError("RichEMU", problem); return 1; } return 0; }
+        if (alone && StartUpdate()) return 0;
         return LibraryApp.Build().StartWithClassicDesktopLifetime([]);
+    }
+
+    /// <summary>Installs an update that was downloaded earlier. Only done as the library opens, never around a game.</summary>
+    private static bool StartUpdate()
+    {
+        if (!Updates.Available || !AppSettings.Load(AppPaths.Default.Settings).AutoUpdate) return false;
+        using var updates = new Updates(AppPaths.Default, Version);
+        if (updates.ReadyVersion is null || !RunningMark.Release()) return false;
+        if (updates.Install(asked: false)) return true;
+        RunningMark.Set();
+        return false;
     }
 
     /// <summary>How to start this program again: the .exe itself, or "dotnet RichEMU.dll" during development.</summary>
@@ -52,9 +65,9 @@ public static class Program
     private static int Play(Game? game, StartOptions options, string? notFound)
     {
         string? problem = game is null ? notFound ?? "This file is not a game RichEMU can play."
-            : PlayerHost.Run(new PlayRequest(game, AppPaths.Default, Version, options.Windowed));
+            : PlayerHost.Run(new PlayRequest(game, AppPaths.Default, Version, options.Windowed, Coop: options.Coop));
         if (problem is null) return 0;
-        Console.Error.WriteLine(problem);
+        TestScript.Report(problem);
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_SCRIPT") is null) PlayerHost.ShowError("RichEMU", problem);
         return 1;
     }

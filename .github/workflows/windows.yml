@@ -11,24 +11,29 @@ permissions:
   contents: read
 jobs:
   engine:
-    runs-on: windows-latest
+    # Visual Studio 2026 puts AVX instructions in Vita3K that older processors lack, so its own builds stay on 2022 too.
+    runs-on: ${{ matrix.name == 'vita3k' && 'windows-2022' || 'windows-latest' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        name: [ares, ppsspp, achievements]
+        name: [ares, ppsspp, mgba, melonds, pcsx, ymir, flycast, dolphin, vita3k, achievements]
     env:
       RICHEMU_RELEASE: "1"
       RICHEMU_JOBS: "4"
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
     steps:
+      # Git for Windows would change line endings in the patches but not in all of the sources that they apply to.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - name: Fetch engine sources
         shell: bash
         run: |
           folder=${{ matrix.name }}
           [ "$folder" = achievements ] && folder=rcheevos
+          [ "$folder" = melonds ] && folder=melonDS
+          [ "$folder" = pcsx ] && folder=pcsx_rearmed
           git submodule update --init --depth 1 third_party/$folder
           if [ "${{ matrix.name }}" = ppsspp ]; then
             cd third_party/ppsspp
@@ -36,6 +41,22 @@ jobs:
               ext/SPIRV-Cross ext/rapidjson ext/miniupnp ext/zstd ext/cpu_features ext/rcheevos ext/libchdr \
               ext/lua ext/freetype ext/nanosvg ext/aemu_postoffice ext/discord-rpc ext/OpenXR-SDK
             git -C ext/armips submodule update --init --recursive --depth 1
+          elif [ "${{ matrix.name }}" = pcsx ]; then
+            git -C third_party/pcsx_rearmed submodule update --init --depth 1 deps/libchdr deps/lightrec deps/lightning deps/mman
+          elif [ "${{ matrix.name }}" = ymir ]; then
+            git -C third_party/ymir submodule update --init --depth 1 vendor/mio vendor/concurrentqueue/concurrentqueue vendor/xxHash/xxHash \
+              vendor/libchdr/libchdr vendor/fmt vendor/stb/stb
+          elif [ "${{ matrix.name }}" = flycast ]; then
+            git -C third_party/flycast submodule update --init --depth 1 core/deps/libchdr core/deps/Vulkan-Headers core/deps/VulkanMemoryAllocator \
+              core/deps/glslang core/deps/xbyak core/deps/asio core/deps/tinygettext core/deps/libjuice
+            git -C third_party/flycast/core/deps/tinygettext submodule update --init --depth 1 external/tinycmmc
+          elif [ "${{ matrix.name }}" = dolphin ]; then
+            cd third_party/dolphin/Externals
+            git submodule update --init --depth 1 --jobs 8 SFML/SFML Vulkan-Headers VulkanMemoryAllocator bzip2/bzip2 cpp-ipc/cpp-ipc cpp-optparse/cpp-optparse curl/curl enet/enet fmt/fmt \
+              glslang/glslang imgui/imgui implot/implot libspng/libspng lz4/lz4 minizip-ng/minizip-ng pugixml/pugixml spirv_cross/SPIRV-Cross tinygltf/tinygltf \
+              watcher/watcher wil xxhash/xxHash zlib-ng/zlib-ng zstd/zstd libusb/libusb hidapi/hidapi-src
+          elif [ "${{ matrix.name }}" = vita3k ]; then
+            git -C third_party/vita3k submodule update --init --recursive --depth 1 --jobs 8
           fi
       - id: cache
         uses: actions/cache@v4
@@ -60,6 +81,13 @@ jobs:
             clang=$(cygpath -m "$vs/VC/Tools/Llvm/x64/bin/clang-cl.exe")
             "$clang" --version
             python native/build.py ares -G Ninja "-DCMAKE_C_COMPILER=$clang" "-DCMAKE_CXX_COMPILER=$clang" -DARES_UNITY_CORES=ON
+          elif [[ "${{ matrix.name }}" =~ ^(mgba|melonds|pcsx|ymir|flycast)$ ]]; then
+            # melonDS and PCSX-ReARMed only support GCC on Windows. Its runtime is linked in, so nothing extra has to be shipped.
+            gcc --version | head -1
+            python native/build.py ${{ matrix.name }} -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          elif [ "${{ matrix.name }}" = vita3k ]; then
+            "$VCPKG_INSTALLATION_ROOT/vcpkg" install openssl:x64-windows-static-md
+            python native/build.py vita3k -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DOPENSSL_ROOT_DIR=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md" -DOPENSSL_USE_STATIC_LIBS=ON
           else
             python native/build.py ${{ matrix.name }} -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           fi
@@ -68,8 +96,58 @@ jobs:
           name: engine-${{ matrix.name }}
           path: build/native/win-x64
           if-no-files-found: error
+  # xemu can only be built with the GCC tools for Windows that its own project keeps in a container.
+  xbox:
+    runs-on: ubuntu-latest
+    container: ghcr.io/xemu-project/xemu-win64-toolchain-gcc:sha-2881edd
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    env:
+      RICHEMU_TARGET: Windows
+      RICHEMU_JOBS: "4"
+      CROSSPREFIX: x86_64-w64-mingw32.static-
+      AR: x86_64-w64-mingw32.static-gcc-ar
+      CCACHE_DIR: /tmp/ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch engine sources
+        run: |
+          git config --global --add safe.directory '*'
+          git submodule update --init --depth 1 third_party/xemu
+          # xemu's build downloads its sound processor with curl.
+          command -v curl || (apt-get update -q && apt-get install -qy --no-install-recommends curl ca-certificates)
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/native/win-x64
+            build/native/symbols
+          key: xemu-${{ hashFiles('native/xemu/**', 'native/include/**', 'native/build.py', 'native/patches/xemu*') }}-${{ hashFiles('.gitmodules') }}
+      - uses: actions/cache@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: /tmp/ccache
+          key: ccache-xemu-${{ github.run_id }}
+          restore-keys: ccache-xemu-
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python3 native/build.py xemu
+      - name: What went wrong
+        if: failure()
+        run: tail -60 build/xemu-win-x64/meson-logs/meson-log.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-xemu
+          path: build/native/win-x64
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-xemu
+          path: build/native/symbols
+          if-no-files-found: error
   test:
-    needs: engine
+    needs: [engine, xbox]
     if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 30
@@ -88,9 +166,34 @@ jobs:
         with:
           install_runtime_only: true
           install_lavapipe: true
+      - name: Keep a memory dump of crashes
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key DumpFolder -PropertyType ExpandString -Value "$env:GITHUB_WORKSPACE\dumps" | Out-Null
+          New-ItemProperty $key DumpType -PropertyType DWord -Value 1 | Out-Null
+      # A free program (GPL 2) that starts and runs the way real N64 games do. Only used here, never shipped.
+      - name: Fetch an N64 program
+        shell: bash
+        run: |
+          git init -q n64-program
+          git -C n64-program fetch -q --depth 1 https://github.com/mupen64plus/mupen64plus-rom abd5b15498eb86101c2a56eb49460a264365b3ba
+          git -C n64-program checkout -q FETCH_HEAD
+          test -f n64-program/m64p_test_rom.v64
+          echo "RICHEMU_N64_PROGRAM=$(cygpath -w "$PWD/n64-program/m64p_test_rom.v64")" >> "$GITHUB_ENV"
       - run: dotnet test --logger "console;verbosity=normal" --blame-hang-timeout 90s
+      - uses: actions/download-artifact@v4
+        if: failure()
+        with:
+          name: symbols-xemu
+          path: symbols
+      - name: Where it crashed
+        if: failure()
+        shell: bash
+        run: mkdir -p dumps; python tools/crash_report.py dumps symbols
   package:
-    needs: engine
+    needs: [engine, xbox]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -103,10 +206,17 @@ jobs:
           pattern: engine-*
           merge-multiple: true
           path: build/native/win-x64
+      # Every build gets a higher number than the one before, which is how installed copies see that it is newer.
+      # The first two parts come from Directory.Build.props.
+      - name: Number this version
+        shell: pwsh
+        run: |
+          $base = [version]([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          "RICHEMU_VERSION=$($base.Major).$($base.Minor).${{ github.run_number }}" | Tee-Object -Append $env:GITHUB_ENV
       - name: Publish
         shell: bash
         run: |
-          dotnet publish src/RichEmu.App -c Release -r win-x64 --self-contained -o dist/RichEMU-win-x64
+          dotnet publish src/RichEmu.App -c Release -r win-x64 --self-contained -p:Version=$RICHEMU_VERSION -o dist/RichEMU-win-x64
           cp -r build/native/win-x64 dist/RichEMU-win-x64/engines
           cp -r licenses dist/RichEMU-win-x64/licenses
           cp docs/windows-checklist.md dist/RichEMU-win-x64/
@@ -131,7 +241,8 @@ jobs:
                   runtime = re.match(r"(msvcp|vcruntime|concrt|libc\+\+|libunwind)", need, re.I)
                   if runtime and not local: bad.append(f"{dll.name} needs {need}, which is not included")
                   if not runtime and not local and not (system / need).exists() and not need.lower().startswith("api-ms-"): bad.append(f"{dll.name} needs {need}, which Windows doesn't have")
-          assert len(list((root / "engines").glob("*.dll"))) == 3, "an engine is missing"
+          missing = {f"richemu_{name}.dll" for name in "ares ppsspp mgba melonds pcsx ymir flycast dolphin xemu vita3k achievements".split()} - {dll.name for dll in (root / "engines").glob("*.dll")}
+          assert not missing, f"engines are missing: {missing}"
           assert not bad, "\n".join(bad)
       - name: Start the finished program
         shell: bash
@@ -141,8 +252,12 @@ jobs:
           export RICHEMU_HOME="$(cygpath -w "$PWD/home")"
           app=dist/RichEMU-win-x64/RichEMU.exe
           failed=0
+          # The very first start reads everything from disk and has Windows scan it, which can take over the 1.5 s that
+          # the timed tries below allow. It must work too, just not as fast.
+          RICHEMU_TEST_SCRIPT="8000:expect game; 8500:quit" timeout 60 "$app" --play-file roms/Nes.nes --windowed 2> result.txt || { failed=1; echo "FAILED, first start"; }
+          echo "First start: $(tail -1 result.txt)"
           for try in 1 2 3 4; do
-            for rom in Nes.nes Snes.sfc Genesis.md; do
+            for rom in Nes.nes Snes.sfc Genesis.md GameBoyColor.gbc Gba.gba Ds.nds Ps1.bin; do
               name=${rom%.*}
               export RICHEMU_TEST_SCRIPT="1500:expect game; 1600:shot shots/$name-game.png; 2000:down button:Back; 2000:down button:Start; 3200:up button:Back; 3200:up button:Start; 3600:shot shots/$name-pause.png; 3700:expect menu; 3800:down button:South; 4000:up button:South; 4600:expect game; 4700:quit"
               timeout 60 "$app" --play-file roms/$rom --windowed 2> result.txt || { failed=1; echo "FAILED, try $try"; }
@@ -161,14 +276,19 @@ jobs:
           test $failed -eq 0
           unset RICHEMU_TEST_SCRIPT
           RICHEMU_APP_SCRIPT="2000:folder $(cygpath -w "$PWD/roms"); 6000:shot shots/library.png; 6500:quit" timeout 90 "$app"
-          ls -la shots; test "$(ls shots | wc -l)" -eq 7
+          ls -la shots; test "$(ls shots | wc -l)" -eq 15
+      - name: Show a game on Discord
+        shell: pwsh
+        run: ./tests/discord-stand-in.ps1 dist/RichEMU-win-x64/RichEMU.exe roms/Nes.nes
+      - name: Play together with a second copy
+        shell: pwsh
+        run: ./tests/play-together.ps1 dist/RichEMU-win-x64/RichEMU.exe roms
       - name: Build the installer
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Select-Object -Last 3 }
-          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
-          & $iscc /Qp "/DAppVersion=$version" "/DSource=$PWD\dist\RichEMU-win-x64" installer\RichEMU.iss
+          & $iscc /Qp "/DAppVersion=$env:RICHEMU_VERSION" "/DSource=$PWD\dist\RichEMU-win-x64" installer\RichEMU.iss
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem dist\*.exe | ForEach-Object { "{0} {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
       - name: Install, play, update and uninstall
@@ -182,11 +302,11 @@ jobs:
           function Install { $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /TASKS=desktopicon /LOG=setup.log" -Wait -PassThru; Check ($p.ExitCode -eq 0) "setup finished" }
           Install
           Check (Test-Path "$app\RichEMU.exe") "program is in $app"
-          Check ((Get-ChildItem "$app\engines\*.dll").Count -eq 3) "all three engines are installed"
+          Check ((Get-ChildItem "$app\engines\*.dll").Count -eq (Get-ChildItem dist\RichEMU-win-x64\engines\*.dll).Count) "all engines are installed"
           Check (Test-Path $menu) "Start menu entry"
           Check (Test-Path $desktop) "desktop icon"
           Remove-Item Env:RICHEMU_HOME -ErrorAction SilentlyContinue
-          $env:RICHEMU_TEST_SCRIPT = "1500:expect game; 3000:quit"
+          $env:RICHEMU_TEST_SCRIPT = "6000:expect game; 6500:quit"
           $p = Start-Process "$app\RichEMU.exe" "--play-file `"$PWD\roms\Nes.nes`" --windowed" -Wait -PassThru
           Check ($p.ExitCode -eq 0) "installed program plays a game"
           Remove-Item Env:RICHEMU_TEST_SCRIPT
@@ -196,11 +316,46 @@ jobs:
           Install
           Check (-not (Test-Path "$app\engines\old.dll")) "an update clears old engine files"
           Check (Test-Path $save) "an update keeps saves"
+
+          # RichEMU updating itself: a newer version has been downloaded and waits.
+          $updates = "$env:APPDATA\RichEMU\updates"
+          New-Item $updates -ItemType Directory -Force | Out-Null
+          Copy-Item $setup "$updates\RichEMU-Setup-99.0.0.exe"
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+          Set-Content "$updates\ready.json" "{`"Version`":`"99.0.0`",`"Sha256`":`"$hash`",`"Tried`":false}"
+          Set-Content "$app\engines\old.dll" "left over"
+          Remove-Item $desktop
+          $env:RICHEMU_TEST_SCRIPT = "8000:expect game; 12000:quit"
+          $game = Start-Process "$app\RichEMU.exe" "--play-file `"$PWD\roms\Nes.nes`" --windowed" -PassThru
+          $null = $game.Handle
+          Start-Sleep 2
+          Remove-Item Env:RICHEMU_TEST_SCRIPT
+          $env:RICHEMU_APP_SCRIPT = "2000:quit"
+          $p = Start-Process "$app\RichEMU.exe" -PassThru; $p.WaitForExit(30000) | Out-Null
+          Check (-not $game.HasExited -and (Test-Path "$app\engines\old.dll")) "an update waits while a game is open"
+          $game.WaitForExit(30000) | Out-Null
+          Check ($game.ExitCode -eq 0) "the game was not disturbed"
+          # The updated program proves it was opened again by leaving a picture.
+          $env:RICHEMU_APP_SCRIPT = "2000:shot $PWD\shots\updated.png; 2500:quit"
+          Start-Process "$app\RichEMU.exe"
+          for ($i = 0; $i -lt 90 -and -not (Test-Path shots\updated.png); $i++) { Start-Sleep 1 }
+          Check (Test-Path shots\updated.png) "RichEMU opens again after updating itself"
+          Check (-not (Test-Path "$app\engines\old.dll")) "RichEMU updated itself"
+          $missing = Compare-Object (Get-ChildItem dist\RichEMU-win-x64\engines -Name) (Get-ChildItem "$app\engines" -Name)
+          if ($missing) { Get-Process RichEMU* | Format-Table Name, Id, StartTime | Out-String; $missing | Out-String; Get-ChildItem "$app\engines" | Out-String }
+          Check (-not $missing) "all engines are there after the update"
+          Check ((Get-Content "$updates\ready.json" -Raw) -match '"Tried":true') "the same update is not tried again by itself"
+          Check (-not (Test-Path $desktop)) "an update leaves a deleted desktop icon deleted"
+          Check (Test-Path $save) "RichEMU updating itself keeps saves"
+          Remove-Item Env:RICHEMU_APP_SCRIPT
+          for ($i = 0; $i -lt 30 -and (Get-Process RichEMU -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+
           Start-Process "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
           for ($i = 0; $i -lt 30 -and (Test-Path "$app\RichEMU.exe"); $i++) { Start-Sleep 1 }
           Check (-not (Test-Path "$app\RichEMU.exe")) "uninstall removes the program"
           Check (-not (Test-Path $menu) -and -not (Test-Path $desktop)) "uninstall removes its shortcuts"
           Check (Test-Path $save) "uninstall keeps saves"
+          Check (-not (Test-Path $updates)) "uninstall removes a downloaded update"
       - uses: actions/upload-artifact@v4
         with:
           name: RichEMU-Setup
@@ -215,3 +370,26 @@ jobs:
         with:
           name: RichEMU-win-x64
           path: dist/RichEMU-win-x64
+  # Installed copies look for the newest release, so every change on main that passes everything above reaches them.
+  release:
+    needs: [test, package]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RichEMU-Setup
+      - name: Publish the release
+        run: |
+          setup=$(ls RichEMU-Setup-*.exe)
+          tag=v${setup#RichEMU-Setup-}; tag=${tag%.exe}
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then echo "$tag is already published"; exit 0; fi
+          # A draft left by an interrupted run.
+          gh release delete "$tag" --yes 2>/dev/null || true
+          gh release create "$tag" "$setup" --target "$GITHUB_SHA" --title "RichEMU ${tag#v}" --generate-notes --latest

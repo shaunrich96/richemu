@@ -1,11 +1,14 @@
 using System.Globalization;
 using RichEmu.Core.Input;
+using SDL;
+using static SDL.SDL3;
 
 namespace RichEmu.Player;
 
 /// <summary>
 /// Plays back button presses for automated checks, from RICHEMU_TEST_SCRIPT. Steps are "time in ms:action", separated by semicolons:
 /// "500:down button:South; 600:up button:South; 900:shot menu.png; 1500:unplug; 2000:quit".
+/// "500:touch 0.5 0.25; 600:lift" is a finger on the screen, placed as fractions of the window.
 /// </summary>
 public sealed class TestScript
 {
@@ -18,6 +21,13 @@ public sealed class TestScript
     private TimeSpan _last;
     public TimeSpan LongestGap { get; private set; }
     public int Updates { get; private set; }
+
+    /// <summary>Tells an automated check how it went. A game started by the library has no console, so the result can also go to a file.</summary>
+    public static void Report(string text)
+    {
+        Console.Error.WriteLine(text);
+        if (Environment.GetEnvironmentVariable("RICHEMU_TEST_REPORT") is { Length: > 0 } file) File.AppendAllText(file, text + "\n");
+    }
 
     public static TestScript? FromEnvironment()
     {
@@ -48,6 +58,11 @@ public sealed class TestScript
                 case "shot": Shot = step.Value; break;
                 case "expect": Expected = step.Value; break;
                 case "quit": Quit = true; break;
+                case "touch":
+                    string[] spot = step.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    Finger(SDL_EventType.SDL_EVENT_FINGER_DOWN, float.Parse(spot[0], CultureInfo.InvariantCulture), float.Parse(spot[1], CultureInfo.InvariantCulture));
+                    break;
+                case "lift": Finger(SDL_EventType.SDL_EVENT_FINGER_UP, 0, 0); break;
                 case "down" or "up" when PadInput.TryParse(step.Value, out var input):
                     bool down = step.Action == "down";
                     if (input.Button is { } button) Pad.Set(button, down);
@@ -56,5 +71,12 @@ public sealed class TestScript
                     break;
             }
         }
+    }
+
+    /// <summary>Goes through SDL's own queue, so the player handles it exactly like a real touchscreen.</summary>
+    private static unsafe void Finger(SDL_EventType type, float x, float y)
+    {
+        var e = new SDL_Event { tfinger = new SDL_TouchFingerEvent { type = type, touchID = (SDL_TouchID)1, fingerID = (SDL_FingerID)1, x = x, y = y } };
+        SDL_PushEvent(&e);
     }
 }

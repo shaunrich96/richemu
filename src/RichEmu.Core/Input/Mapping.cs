@@ -9,7 +9,9 @@ public enum EmuControl
 {
     Up, Down, Left, Right, A, B, C, X, Y, Z, L, R, Select, Start, Mode,
     CUp, CDown, CLeft, CRight, Cross, Circle, Square, Triangle,
+    L2, R2, L3, R3,
     StickUp, StickDown, StickLeft, StickRight,
+    RightStickUp, RightStickDown, RightStickLeft, RightStickRight,
 }
 
 public sealed record PadSettings
@@ -69,22 +71,30 @@ public static class DefaultLayouts
         (EmuControl.StickLeft, [PadInput.Of(PadAxis.LeftX, -1)]), (EmuControl.StickRight, [PadInput.Of(PadAxis.LeftX, 1)]),
     ];
 
+    private static readonly (EmuControl, PadInput[])[] BothSticks =
+    [
+        .. Stick,
+        (EmuControl.RightStickUp, [PadInput.Of(PadAxis.RightY, -1)]), (EmuControl.RightStickDown, [PadInput.Of(PadAxis.RightY, 1)]),
+        (EmuControl.RightStickLeft, [PadInput.Of(PadAxis.RightX, -1)]), (EmuControl.RightStickRight, [PadInput.Of(PadAxis.RightX, 1)]),
+    ];
+
     private static (EmuControl, PadInput[]) On(EmuControl control, PadButton button) => (control, [PadInput.Of(button)]);
     private static (EmuControl, PadInput[]) On(EmuControl control, PadAxis axis, int direction) => (control, [PadInput.Of(axis, direction)]);
 
     /// <summary>The same layout for a keyboard, with a key standing in for each pad button.</summary>
     public static IReadOnlyDictionary<EmuControl, IReadOnlyList<PadInput>> Keyboard(SystemId system)
     {
-        bool hasStick = system is SystemId.N64 or SystemId.Psp;
+        bool hasStick = system is SystemId.N64 or SystemId.Psp or SystemId.Ps1 or SystemId.Dreamcast or SystemId.GameCube or SystemId.Xbox or SystemId.Vita;
         string? KeyFor(PadInput input) => input.Button switch
         {
             PadButton.South => "X", PadButton.East => "C", PadButton.West => "Z", PadButton.North => "V",
             PadButton.LeftShoulder => "A", PadButton.RightShoulder => "S", PadButton.Back => "Right Shift", PadButton.Start => "Return",
+            PadButton.LeftStick => "D", PadButton.RightStick => "F",
             PadButton.DPadUp => hasStick ? "I" : "Up", PadButton.DPadDown => hasStick ? "K" : "Down",
             PadButton.DPadLeft => hasStick ? "J" : "Left", PadButton.DPadRight => hasStick ? "L" : "Right",
             _ => (input.Axis, input.Direction) switch
             {
-                (PadAxis.LeftTrigger, _) => "Q",
+                (PadAxis.LeftTrigger, _) => "Q", (PadAxis.RightTrigger, _) => "W",
                 (PadAxis.LeftY, -1) when hasStick => "Up", (PadAxis.LeftY, 1) when hasStick => "Down",
                 (PadAxis.LeftX, -1) when hasStick => "Left", (PadAxis.LeftX, 1) when hasStick => "Right",
                 (PadAxis.RightY, -1) => "Keypad 8", (PadAxis.RightY, 1) => "Keypad 2",
@@ -99,7 +109,7 @@ public static class DefaultLayouts
     {
         (EmuControl, PadInput[])[] layout = system switch
         {
-            SystemId.Nes =>
+            SystemId.Nes or SystemId.GameBoy or SystemId.GameBoyColor =>
             [
                 .. DPadAndStick, On(EmuControl.A, PadButton.South), On(EmuControl.B, PadButton.West),
                 On(EmuControl.Select, PadButton.Back), On(EmuControl.Start, PadButton.Start),
@@ -130,6 +140,59 @@ public static class DefaultLayouts
                 .. DPad, .. Stick, On(EmuControl.Cross, PadButton.South), On(EmuControl.Circle, PadButton.East),
                 On(EmuControl.Square, PadButton.West), On(EmuControl.Triangle, PadButton.North),
                 On(EmuControl.L, PadButton.LeftShoulder), On(EmuControl.R, PadButton.RightShoulder),
+                On(EmuControl.Select, PadButton.Back), On(EmuControl.Start, PadButton.Start),
+            ],
+            SystemId.Gba =>
+            [
+                .. DPadAndStick, On(EmuControl.A, PadButton.South), On(EmuControl.B, PadButton.West),
+                On(EmuControl.L, PadButton.LeftShoulder), On(EmuControl.R, PadButton.RightShoulder),
+                On(EmuControl.Select, PadButton.Back), On(EmuControl.Start, PadButton.Start),
+            ],
+            SystemId.Ds =>
+            [
+                .. DPadAndStick, On(EmuControl.A, PadButton.East), On(EmuControl.B, PadButton.South),
+                On(EmuControl.X, PadButton.North), On(EmuControl.Y, PadButton.West),
+                On(EmuControl.L, PadButton.LeftShoulder), On(EmuControl.R, PadButton.RightShoulder),
+                On(EmuControl.Select, PadButton.Back), On(EmuControl.Start, PadButton.Start),
+                On(EmuControl.L3, PadButton.LeftStick), On(EmuControl.R3, PadButton.RightStick),
+            ],
+            SystemId.Ps1 or SystemId.Vita =>
+            [
+                .. DPad, .. BothSticks, On(EmuControl.Cross, PadButton.South), On(EmuControl.Circle, PadButton.East),
+                On(EmuControl.Square, PadButton.West), On(EmuControl.Triangle, PadButton.North),
+                On(EmuControl.L, PadButton.LeftShoulder), On(EmuControl.R, PadButton.RightShoulder),
+                On(EmuControl.L2, PadAxis.LeftTrigger, 1), On(EmuControl.R2, PadAxis.RightTrigger, 1),
+                On(EmuControl.L3, PadButton.LeftStick), On(EmuControl.R3, PadButton.RightStick),
+                On(EmuControl.Select, PadButton.Back), On(EmuControl.Start, PadButton.Start),
+            ],
+            SystemId.Saturn =>
+            [
+                .. DPadAndStick, On(EmuControl.A, PadButton.West), On(EmuControl.B, PadButton.South), On(EmuControl.C, PadButton.East),
+                On(EmuControl.X, PadButton.LeftShoulder), On(EmuControl.Y, PadButton.North), On(EmuControl.Z, PadButton.RightShoulder),
+                On(EmuControl.L, PadAxis.LeftTrigger, 1), On(EmuControl.R, PadAxis.RightTrigger, 1),
+                On(EmuControl.Start, PadButton.Start),
+            ],
+            SystemId.Dreamcast =>
+            [
+                .. DPad, .. Stick, On(EmuControl.A, PadButton.South), On(EmuControl.B, PadButton.East),
+                On(EmuControl.X, PadButton.West), On(EmuControl.Y, PadButton.North),
+                On(EmuControl.L, PadAxis.LeftTrigger, 1), On(EmuControl.R, PadAxis.RightTrigger, 1),
+                On(EmuControl.Start, PadButton.Start),
+            ],
+            SystemId.GameCube =>
+            [
+                .. DPad, .. BothSticks, On(EmuControl.A, PadButton.South), On(EmuControl.B, PadButton.West),
+                On(EmuControl.X, PadButton.East), On(EmuControl.Y, PadButton.North), On(EmuControl.Z, PadButton.RightShoulder),
+                On(EmuControl.L, PadAxis.LeftTrigger, 1), On(EmuControl.R, PadAxis.RightTrigger, 1),
+                On(EmuControl.Start, PadButton.Start),
+            ],
+            SystemId.Xbox =>
+            [
+                .. DPad, .. BothSticks, On(EmuControl.A, PadButton.South), On(EmuControl.B, PadButton.East),
+                On(EmuControl.X, PadButton.West), On(EmuControl.Y, PadButton.North),
+                On(EmuControl.L, PadAxis.LeftTrigger, 1), On(EmuControl.R, PadAxis.RightTrigger, 1),
+                On(EmuControl.L2, PadButton.LeftShoulder), On(EmuControl.R2, PadButton.RightShoulder),
+                On(EmuControl.L3, PadButton.LeftStick), On(EmuControl.R3, PadButton.RightStick),
                 On(EmuControl.Select, PadButton.Back), On(EmuControl.Start, PadButton.Start),
             ],
             _ => throw new ArgumentOutOfRangeException(nameof(system)),

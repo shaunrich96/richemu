@@ -367,6 +367,8 @@ void rich_set_button(int player, int button, int pressed) {
 	if (player == 0 && button >= 0 && button < RICH_BUTTON_COUNT) host.buttons[button] = pressed != 0;
 }
 void rich_set_stick(int player, int x, int y) { if (player == 0) host.x = x, host.y = y; }
+void rich_set_axis(int, int, int) {}
+void rich_set_pointer(int, double, double, int) {}
 void rich_get_rumble(int, uint16_t *strong, uint16_t *weak) { *strong = *weak = 0; }
 
 size_t rich_get_state(uint8_t *data, size_t capacity) {

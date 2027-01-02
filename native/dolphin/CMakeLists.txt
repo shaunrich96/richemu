@@ -1,0 +1,10 @@
+# Added to Dolphin's own build by native/patches/dolphin-host.patch, so it can use Dolphin's libraries and settings.
+add_library(richemu_dolphin SHARED richemu_dolphin.cpp)
+target_include_directories(richemu_dolphin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include ${CMAKE_SOURCE_DIR}/Source/Core)
+target_link_libraries(richemu_dolphin PRIVATE core uicommon)
+if(MSVC)
+  target_link_libraries(richemu_dolphin PRIVATE use_pch)
+else()
+  set_target_properties(richemu_dolphin PROPERTIES CXX_VISIBILITY_PRESET hidden)
+  target_link_options(richemu_dolphin PRIVATE -Wl,-Bsymbolic -Wl,--exclude-libs,ALL)
+endif()

@@ -11,12 +11,23 @@ public static class CoreFactory
 
     public static string ResourceFolder => Path.Combine(EngineFolder, "resources");
 
-    public static IEmulatorCore Create(SystemId system)
+    public static IEmulatorCore Create(SystemId system) => new NativeCore(system, LibraryFor(system));
+
+    /// <summary>The engine file that runs a system's games.</summary>
+    public static string LibraryFor(SystemId system) => LibraryPath(system switch
     {
-        string name = system == SystemId.Psp ? "richemu_ppsspp" : "richemu_ares";
-        return new NativeCore(system, LibraryPath(name));
-    }
+        SystemId.Psp => "richemu_ppsspp",
+        SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba => "richemu_mgba",
+        SystemId.Ds => "richemu_melonds",
+        SystemId.Ps1 => "richemu_pcsx",
+        SystemId.Saturn => "richemu_ymir",
+        SystemId.Dreamcast => "richemu_flycast",
+        SystemId.GameCube => "richemu_dolphin",
+        SystemId.Xbox => "richemu_xemu",
+        SystemId.Vita => "richemu_vita3k",
+        _ => "richemu_ares",
+    });
 
     public static string LibraryPath(string name) => Path.Combine(EngineFolder,
-        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".dll" : $"lib{name}.dylib");
+        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".dll" : OperatingSystem.IsMacOS() ? $"lib{name}.dylib" : $"lib{name}.so");
 }

@@ -1,0 +1,15 @@
+diff --git a/nall/nall/recompiler/generic/encoder-instructions.hpp b/nall/nall/recompiler/generic/encoder-instructions.hpp
+index f66fecc..8dc2f89 100644
+--- a/nall/nall/recompiler/generic/encoder-instructions.hpp
++++ b/nall/nall/recompiler/generic/encoder-instructions.hpp
+@@ -420,7 +420,9 @@
+   }
+ 
+   auto mov128(mem dst, mem src) -> void {
+-    static constexpr sljit_s32 kSimdTmp = SLJIT_FR(6);
++    //RichEMU: this must be a register that functions may freely change. FR(6) is xmm7, which Windows code
++    //expects back unchanged; N64 games crashed at startup there and stayed black.
++    static constexpr sljit_s32 kSimdTmp = SLJIT_FR(4);
+     static constexpr sljit_s32 kSimdType = SLJIT_SIMD_REG_128 | SLJIT_SIMD_ELEM_8 | SLJIT_SIMD_MEM_UNALIGNED;
+     sljit_emit_simd_mov(compiler, SLJIT_SIMD_LOAD | kSimdType, kSimdTmp, src.fst, src.snd);
+     sljit_emit_simd_mov(compiler, SLJIT_SIMD_STORE | kSimdType, kSimdTmp, dst.fst, dst.snd);
