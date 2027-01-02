@@ -291,10 +291,14 @@ index c558563..77fea0f 100644
          vk::PhysicalDeviceFeatures enabled_features{
              .fillModeNonSolid = physical_device_features.fillModeNonSolid,
 diff --git a/vita3k/renderer/src/vulkan/screen_renderer.cpp b/vita3k/renderer/src/vulkan/screen_renderer.cpp
-index 99259fe..1a8586e 100644
+index 99259fe..dda07f0 100644
 --- a/vita3k/renderer/src/vulkan/screen_renderer.cpp
 +++ b/vita3k/renderer/src/vulkan/screen_renderer.cpp
-@@ -24,23 +24,6 @@
+@@ -21,26 +21,10 @@
+ #include "util/log.h"
+ #include "vkutil/vkutil.h"
+ 
++#include <array>
  #include <cstdint>
  #include <exception>
  
@@ -318,7 +322,7 @@ index 99259fe..1a8586e 100644
  #ifdef __ANDROID__
  #include <jni.h>
  
-@@ -73,88 +56,7 @@ ScreenRenderer::ScreenRenderer(VKState &state)
+@@ -73,88 +57,7 @@ ScreenRenderer::ScreenRenderer(VKState &state)
      : state(state) {
  }
  
@@ -407,7 +411,7 @@ index 99259fe..1a8586e 100644
      // check for linear filtering on depth support
      // usefull because some device crashed if it's not supported
      const vk::FormatProperties d24u8_support = state.physical_device.getFormatProperties(vk::Format::eD24UnormS8Uint);
-@@ -163,25 +65,11 @@ bool ScreenRenderer::setup() {
+@@ -163,25 +66,11 @@ bool ScreenRenderer::setup() {
      bool support_d24u8 = static_cast<bool>(d24u8_support.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment);
      bool support_d32u8 = static_cast<bool>(d32u8_support.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment);
  
@@ -438,7 +442,7 @@ index 99259fe..1a8586e 100644
  
      if (support_d32u8) {
          LOG_INFO_ONCE("Your device support high deep stencil quality");
-@@ -198,36 +86,6 @@ bool ScreenRenderer::setup() {
+@@ -198,36 +87,6 @@ bool ScreenRenderer::setup() {
      if (!state.can_scale_depth)
          LOG_WARN_ONCE("The GPU can't scale depth and stencil, so they are not stored to memory with another resolution");
  
@@ -475,7 +479,7 @@ index 99259fe..1a8586e 100644
      create_render_pass();
  
      create_swapchain();
-@@ -242,74 +100,29 @@ bool ScreenRenderer::setup() {
+@@ -242,74 +101,29 @@ bool ScreenRenderer::setup() {
  }
  
  void ScreenRenderer::create_swapchain() {
@@ -568,7 +572,7 @@ index 99259fe..1a8586e 100644
      }
  
      swapchain_framebuffers.resize(swapchain_size);
-@@ -344,14 +157,15 @@ void ScreenRenderer::destroy_swapchain() {
+@@ -344,14 +158,15 @@ void ScreenRenderer::destroy_swapchain() {
          state.device.destroy(framebuffer);
      swapchain_framebuffers.clear();
  
@@ -591,7 +595,7 @@ index 99259fe..1a8586e 100644
  }
  
  void ScreenRenderer::cleanup() {
-@@ -368,9 +182,7 @@ void ScreenRenderer::cleanup() {
+@@ -368,9 +183,7 @@ void ScreenRenderer::cleanup() {
          vita_surface_staging = nullptr;
      }
  
@@ -602,7 +606,7 @@ index 99259fe..1a8586e 100644
  
      state.device.destroy(default_render_pass);
      default_render_pass = nullptr;
-@@ -382,36 +194,11 @@ void ScreenRenderer::cleanup() {
+@@ -382,36 +195,11 @@ void ScreenRenderer::cleanup() {
      stock_adreno_pass = nullptr;
  #endif
  
@@ -641,7 +645,7 @@ index 99259fe..1a8586e 100644
  }
  
  static constexpr uint64_t next_image_timeout = std::numeric_limits<uint64_t>::max();
-@@ -424,44 +211,14 @@ bool ScreenRenderer::acquire_swapchain_image() {
+@@ -424,44 +212,14 @@ bool ScreenRenderer::acquire_swapchain_image() {
          return false;
      }
  
@@ -688,7 +692,7 @@ index 99259fe..1a8586e 100644
  
      // wait for the previous frame using this image to finish
      auto result = state.device.waitForFences(fences[swapchain_image_idx], VK_TRUE, next_image_timeout);
-@@ -544,44 +301,44 @@ void ScreenRenderer::swap_window() {
+@@ -544,44 +302,33 @@ void ScreenRenderer::swap_window() {
  
      // first submit the command buffer
      current_cmd_buffer.endRenderPass();
@@ -714,26 +718,15 @@ index 99259fe..1a8586e 100644
 -        .pImageIndices = &swapchain_image_idx,
 +    // the render pass left the picture ready to be copied
 +    const auto &readback = readbacks[swapchain_image_idx];
-+    vk::ImageMemoryBarrier drawn{
-+        .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
-+        .dstAccessMask = vk::AccessFlagBits::eTransferRead,
-+        .oldLayout = vk::ImageLayout::eTransferSrcOptimal,
-+        .newLayout = vk::ImageLayout::eTransferSrcOptimal,
-+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-+        .image = swapchain_images[swapchain_image_idx],
-+        .subresourceRange = vkutil::color_subresource_range
-+    };
-+    current_cmd_buffer.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, drawn);
 +    vk::BufferImageCopy region{
 +        .imageSubresource = vkutil::color_subresource_layer,
 +        .imageExtent = { extent.width, extent.height, 1 }
-+    };
+     };
 +    current_cmd_buffer.copyImageToBuffer(swapchain_images[swapchain_image_idx], vk::ImageLayout::eTransferSrcOptimal, readback.buffer, region);
 +    vk::MemoryBarrier copied{
 +        .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
 +        .dstAccessMask = vk::AccessFlagBits::eHostRead
-     };
++    };
 +    current_cmd_buffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eHost, {}, copied, {}, {});
 +    current_cmd_buffer.end();
  
@@ -764,7 +757,7 @@ index 99259fe..1a8586e 100644
      }
  
      swapchain_image_idx = ~0;
-@@ -629,22 +386,14 @@ void ScreenRenderer::create_layout_sync() {
+@@ -629,22 +376,14 @@ void ScreenRenderer::create_layout_sync() {
      auto new_cmd_buffers = state.device.allocateCommandBuffers(cmd_buffer_info);
      command_buffers.insert(command_buffers.end(), new_cmd_buffers.begin(), new_cmd_buffers.end());
  
@@ -790,7 +783,7 @@ index 99259fe..1a8586e 100644
  }
  
  void ScreenRenderer::create_render_pass() {
-@@ -656,7 +405,7 @@ void ScreenRenderer::create_render_pass() {
+@@ -656,7 +395,7 @@ void ScreenRenderer::create_render_pass() {
          .stencilLoadOp = vk::AttachmentLoadOp::eDontCare,
          .stencilStoreOp = vk::AttachmentStoreOp::eDontCare,
          .initialLayout = vk::ImageLayout::eUndefined,
@@ -799,7 +792,30 @@ index 99259fe..1a8586e 100644
      };
      vk::AttachmentReference attachment_ref{
          .attachment = 0,
-@@ -714,7 +463,7 @@ bool ScreenRenderer::ensure_swapchain() {
+@@ -677,10 +416,21 @@ void ScreenRenderer::create_render_pass() {
+         .dstAccessMask = vk::AccessFlagBits::eColorAttachmentRead | vk::AccessFlagBits::eColorAttachmentWrite
+     };
+ 
++    // the finished picture is copied to memory
++    vk::SubpassDependency finished{
++        .srcSubpass = 0,
++        .dstSubpass = VK_SUBPASS_EXTERNAL,
++        .srcStageMask = vk::PipelineStageFlagBits::eColorAttachmentOutput,
++        .dstStageMask = vk::PipelineStageFlagBits::eTransfer,
++        .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
++        .dstAccessMask = vk::AccessFlagBits::eTransferRead
++    };
++    const std::array<vk::SubpassDependency, 2> dependencies = { dependency, finished };
++
+     vk::RenderPassCreateInfo pass_info{};
+     pass_info.setAttachments(color_attachment);
+     pass_info.setSubpasses(subpass);
+-    pass_info.setDependencies(dependency);
++    pass_info.setDependencies(dependencies);
+ 
+     default_render_pass = state.device.createRenderPass(pass_info);
+ 
+@@ -714,7 +464,7 @@ bool ScreenRenderer::ensure_swapchain() {
      if (!window_has_drawable_size(state))
          return false;
  
@@ -808,7 +824,7 @@ index 99259fe..1a8586e 100644
          return true;
  
      if (!rebuild_swapchain_if_visible()) {
-@@ -723,7 +472,6 @@ bool ScreenRenderer::ensure_swapchain() {
+@@ -723,7 +473,6 @@ bool ScreenRenderer::ensure_swapchain() {
      }
  
      need_rebuild = false;
@@ -816,7 +832,7 @@ index 99259fe..1a8586e 100644
      return true;
  }
  
-@@ -734,16 +482,8 @@ bool ScreenRenderer::rebuild_swapchain_if_visible() {
+@@ -734,16 +483,8 @@ bool ScreenRenderer::rebuild_swapchain_if_visible() {
      state.device.waitIdle();
      destroy_swapchain();
  
@@ -855,3 +871,27 @@ index 7023a67..12b55b6 100644
      std::ranges::sort(new_vector, std::less<>{});
      return new_vector;
  }
+diff --git a/vita3k/vkutil/include/vkutil/objects.h b/vita3k/vkutil/include/vkutil/objects.h
+index 9d2855c..920510d 100644
+--- a/vita3k/vkutil/include/vkutil/objects.h
++++ b/vita3k/vkutil/include/vkutil/objects.h
+@@ -29,14 +29,15 @@ void init(vma::Allocator vma_allocator);
+ void deinit();
+ 
+ struct Image {
+-    vma::Allocation allocation;
++    vma::Allocation allocation{};
+     vk::Image image{};
+     vk::ImageView view{};
+     vk::Sampler sampler{};
+ 
+-    uint32_t width;
+-    uint32_t height;
+-    vk::Format format;
++    // an image that doesn't exist yet must not look like one that has the right size
++    uint32_t width = 0;
++    uint32_t height = 0;
++    vk::Format format = vk::Format::eUndefined;
+     ImageLayout layout = ImageLayout::Undefined;
+     // was the image created with the storage usage (which can keep a GPU from compressing it)
+     bool has_storage = false;
