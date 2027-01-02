@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using RichEmu.Core;
 using RichEmu.Core.Storage;
 using RichEmu.Library;
@@ -14,7 +15,11 @@ public sealed partial class LibraryWindow
 
     private PatchCollection? _patchCollection;
     private Task<bool>? _gettingPatches;
+    private TexturePackFinder? _packs;
+    private TexturePackFinder Packs => _packs ??= new TexturePackFinder(_paths);
     private CancellationTokenSource? _addingPack;
+    private bool _gettingTextures;
+    private Task _textureWork = Task.CompletedTask;
     private Game? _settingsGame; // the game whose settings are on screen
 
     /// <summary>One download at a time. It is tried again the next time someone asks.</summary>
@@ -28,7 +33,9 @@ public sealed partial class LibraryWindow
     [
         Choice("Widescreen in PlayStation 2, GameCube and Dreamcast games", OnOff, settings.Widescreen, v => keep(s => s with { Widescreen = v })),
         Choice("60 fps in PlayStation 2 and GameCube games", OnOff, settings.SixtyFps, v => keep(s => s with { SixtyFps = v })),
-        Note("60 fps, and widescreen on the PlayStation 2, only work in games that someone made a patch for. Other GameCube and Dreamcast games show more at the sides when widescreen is on. Each game's own settings say what there is for it, and take HD texture packs."),
+        Choice("HD textures in PlayStation 2, GameCube, Dreamcast, PSP and PS Vita games", OnOff, settings.HdTextures, v => { keep(s => s with { HdTextures = v }); HdTexturesChanged(v); }),
+        Note("With HD textures on, RichEMU looks on GitHub for a texture pack for each of these games and installs what it finds from its author's page. Packs can be large; it leaves 20 GB of your disk free and skips packs over 8 GB. PSP and Dreamcast games without a pack get their textures sharpened on your computer."),
+        Note("60 fps, and widescreen on the PlayStation 2, only work in games that someone made a patch for. Other GameCube and Dreamcast games show more at the sides when widescreen is on. Each game's own settings say what there is for it."),
     ];
 
     /// <summary>Fills itself in when the game has been looked at.</summary>
@@ -36,7 +43,7 @@ public sealed partial class LibraryWindow
     {
         var panel = new StackPanel { Spacing = 14 };
         if (GamePatches.CanWiden(game.System)) _ = Fill();
-        if (TexturePacks.Supports(game.System)) panel.Children.Add(TexturePanel(game, current, change));
+        if (TexturePacks.Supports(game.System)) panel.Children.Add(TexturePanel(game, own, general, current, change));
         return panel;
 
         async Task Fill()
@@ -68,7 +75,7 @@ public sealed partial class LibraryWindow
         }
     }
 
-    private Control TexturePanel(Game game, GameSettings current, Action<Func<GameSettings, GameSettings>> change)
+    private Control TexturePanel(Game game, Func<string, bool, bool?, Func<GameSettings, bool?, GameSettings>, Control> own, AppSettings general, GameSettings current, Action<Func<GameSettings, GameSettings>> change)
     {
         var panel = new StackPanel { Spacing = 14, Children = { Head("HD textures") } };
         if (TexturePacks.FolderFor(game, _paths) is not { } folder)
@@ -78,12 +85,21 @@ public sealed partial class LibraryWindow
         }
         bool has = false;
         try { has = TexturePacks.Has(folder); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        if (has) panel.Children.Add(Choice("Texture pack", [("On", true), ("Off", false)], current.HdTextures ?? true, v => change(s => s with { HdTextures = v ? null : false })));
-        else panel.Children.Add(Note("A texture pack replaces a game's surfaces with sharper ones. Download one that was made for this game, then add it here as a .zip file or a folder."));
-        if (_addingPack is not null) panel.Children.Add(Flat("plain", "Stop adding the pack", () => _addingPack?.Cancel()));
+        panel.Children.Add(own("HD textures", general.HdTextures, current.HdTextures, (s, v) =>
+        {
+            bool on = v ?? general.HdTextures;
+            Dispatcher.UIThread.Post(() => { if (on) _ = GetTexturesAsync(game); else _addingPack?.Cancel(); }); // once the choice is saved
+            return s with { HdTextures = v };
+        }));
+        var source = Packs.Source(game);
+        bool sharpens = game.System is SystemId.Psp or SystemId.Dreamcast;
+        panel.Children.Add(Note(has ? source is { Page: { } page } ? $"Texture pack by {source.Author}, from {page}" : "This game has the texture pack that you added."
+            : source is not null ? "RichEMU found no texture pack for this game and will look again in two weeks." + (sharpens ? " Its own textures are sharpened instead." : " You can add one yourself.")
+            : "When this is on, RichEMU looks for a texture pack made for this game and installs it by itself."));
+        if (_addingPack is not null) panel.Children.Add(Flat("plain", "Stop getting textures", () => _addingPack?.Cancel()));
         else
         {
-            panel.Children.Add(Flat("plain", "Add a texture pack from a .zip file", () => AddPack(game, folder, zip: true)));
+            panel.Children.Add(Flat("plain", "Add a texture pack from a .zip or .7z file", () => AddPack(game, folder, zip: true)));
             panel.Children.Add(Flat("plain", "Add a texture pack from a folder", () => AddPack(game, folder, zip: false)));
             if (has) panel.Children.Add(Flat("plain", "Delete this game's texture pack", () => DeletePack(game, folder)));
         }
@@ -93,7 +109,7 @@ public sealed partial class LibraryWindow
     private async void AddPack(Game game, string folder, bool zip)
     {
         string? pack = zip
-            ? (await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Texture pack for {game.Title}", FileTypeFilter = [new("Texture packs") { Patterns = ["*.zip"] }] })).FirstOrDefault()?.TryGetLocalPath()
+            ? (await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Texture pack for {game.Title}", FileTypeFilter = [new("Texture packs") { Patterns = ["*.zip", "*.7z"] }] })).FirstOrDefault()?.TryGetLocalPath()
             : (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = $"Texture pack for {game.Title}" })).FirstOrDefault()?.TryGetLocalPath();
         if (pack is null || _addingPack is not null) return;
         using var stop = _addingPack = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
@@ -103,6 +119,11 @@ public sealed partial class LibraryWindow
         {
             var progress = new Progress<int>(n => { if (_addingPack == stop && n % 50 == 1) Say($"Adding textures: {n}"); });
             int added = await Task.Run(() => TexturePacks.Add(game, folder, pack, progress, stop.Token));
+            if (added > 0)
+            {
+                Packs.Forget(game);
+                new GameSettingsStore(_paths.GameSettings).Change(game.Id, s => s with { HdTextures = true });
+            }
             result = added == 0 ? "There are no textures in there." : $"{added} textures added to {game.Title}";
         }
         catch (OperationCanceledException) { result = "Stopped. The textures added so far are kept."; }
@@ -115,9 +136,84 @@ public sealed partial class LibraryWindow
 
     private async void DeletePack(Game game, string folder)
     {
-        try { await Task.Run(() => TexturePacks.Remove(folder)); SayBriefly("The texture pack was deleted"); }
+        try
+        {
+            await Task.Run(() => TexturePacks.Remove(folder));
+            Packs.Forget(game);
+            new GameSettingsStore(_paths.GameSettings).Change(game.Id, s => s with { HdTextures = false }); // or it would be downloaded again
+            SayBriefly("The texture pack was deleted, and HD textures are off for this game");
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SayBriefly("The texture pack could not be deleted. " + e.Message); }
         Again(game);
+    }
+
+    private void HdTexturesChanged(bool on)
+    {
+        if (on) _ = GetTexturesAsync();
+        else if (_gettingTextures) _addingPack?.Cancel();
+    }
+
+    /// <summary>Finds and installs the packs of one game, or of all games that want them and have none. Does nothing if it is already at work.</summary>
+    private async Task GetTexturesAsync(Game? only = null)
+    {
+        if (only is not null && _gettingTextures)
+        {
+            // The game that was asked for goes first; the others continue after it.
+            _addingPack?.Cancel();
+            await _textureWork;
+        }
+        if (_addingPack is not null || _closing.IsCancellationRequested) return;
+        await (_textureWork = FetchTexturesAsync(only));
+        if (only is not null && AppSettings.Load(_paths.Settings).HdTextures) _ = GetTexturesAsync();
+    }
+
+    private async Task FetchTexturesAsync(Game? only)
+    {
+        var store = new GameSettingsStore(_paths.GameSettings);
+        bool Wants(Game g) => TexturePacks.Supports(g.System) && (store.Load(g.Id).HdTextures ?? AppSettings.Load(_paths.Settings).HdTextures);
+        using var stop = _addingPack = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        _gettingTextures = true;
+        string? result = null;
+        int added = 0;
+        try
+        {
+            var games = only is null ? await Task.Run(() => _all.Where(g => Wants(g) && Packs.ShouldLook(g)).ToList(), stop.Token) : Packs.ShouldLook(only) ? [only] : [];
+            for (int i = 0; i < games.Count; i++)
+            {
+                var game = games[i];
+                if (!Wants(game)) continue; // changed meanwhile
+                Say($"Looking for HD textures: {game.Title}");
+                Again(game);
+                var progress = new Progress<int>(n => { if (_addingPack == stop) Say($"Downloading HD textures for {game.Title}: {n} MB"); });
+                // One game was asked for by name. For a whole library nobody has looked at the sizes.
+                var found = await Packs.GetAsync(game, only is null ? 8L << 30 : long.MaxValue, only is null ? 20L << 30 : 2L << 30, progress, stop.Token);
+                if (found == PackSearch.Added) added++;
+                if (found == PackSearch.Busy && only is null)
+                {
+                    Say(null);
+                    var wait = Packs.Free - DateTime.UtcNow + TimeSpan.FromSeconds(2);
+                    await Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.FromMinutes(1), stop.Token);
+                    i--; // the same game again
+                    continue;
+                }
+                result = found switch
+                {
+                    PackSearch.Added => $"HD textures added to {game.Title}",
+                    PackSearch.None => $"Nobody has put HD textures for {game.Title} on GitHub yet",
+                    PackSearch.TooLarge => $"The HD textures for {game.Title} are too large for the free space on your disk",
+                    PackSearch.Offline => "HD textures could not be downloaded. Check your internet connection.",
+                    PackSearch.Busy => "GitHub wants a break. Turn HD textures on again in a few minutes.",
+                    _ => $"The HD textures for {game.Title} could not be installed",
+                };
+                if (found == PackSearch.Offline) break;
+            }
+            if (only is null && added != 1 && games.Count > 0 && !(result ?? "").StartsWith("HD textures could not")) result = added == 0 ? null : $"HD textures added to {added} games";
+        }
+        catch (OperationCanceledException) { result = "Stopped getting HD textures"; }
+        finally { _addingPack = null; _gettingTextures = false; }
+        if (_closing.IsCancellationRequested) return;
+        if (result is null) Say(null); else SayBriefly(result);
+        if (_settingsGame is { } open) Again(open);
     }
 
     /// <summary>Shows the page again if it is still open.</summary>

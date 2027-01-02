@@ -70,9 +70,16 @@ public sealed class EnhancementTests : IDisposable
     public void Dreamcast_shows_a_wide_picture()
     {
         string game = Write(SystemId.Dreamcast);
-        using (var wide = Start(SystemId.Dreamcast, game, "", ("dreamcast_widescreen", "1"))) Assert.Equal(16.0 / 9, wide.Video.Aspect, 2);
+        using (var wide = Start(SystemId.Dreamcast, game, "", ("dreamcast_widescreen", "1"), ("hd_textures", "1"))) Assert.Equal(16.0 / 9, wide.Video.Aspect, 2);
         using var plain = Start(SystemId.Dreamcast, game, "", ("dreamcast_widescreen", "0"));
         Assert.Equal(4.0 / 3, plain.Video.Aspect, 2);
+    }
+
+    [Fact]
+    public void A_PSP_game_runs_with_sharpened_textures()
+    {
+        using var sharp = Start(SystemId.Psp, _folder.File("test.elf", PspTestProgram.Build()), "", ("hd_textures", "1"));
+        Assert.Equal(0xFFu, sharp.CenterPixel() & 0xFF);
     }
 
     private NativeCore StartPs2(params (string Name, string Value)[] options)

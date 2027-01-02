@@ -83,9 +83,9 @@ public sealed class GamePatchesTests : IDisposable
         Collection("SLUS-21050_80000003.pnach", Sample);
         Assert.NotNull(GamePatches.For(game, Paths, "").Widescreen);
 
-        Assert.Equal([("hd_textures", "1")], GamePatches.Options(game, Paths, "", new AppSettings()));
-        var options = GamePatches.Options(game, Paths, "", new AppSettings { SixtyFps = true, HdTextures = false }).ToDictionary(o => o.Name, o => o.Value);
-        Assert.Equal(("60 FPS", "2", "0"), (options["ps2_patches"], options["ps2_cycle_rate"], options["hd_textures"]));
+        Assert.Equal([("hd_textures", "0")], GamePatches.Options(game, Paths, "", new AppSettings()));
+        var options = GamePatches.Options(game, Paths, "", new AppSettings { SixtyFps = true, HdTextures = true }).ToDictionary(o => o.Name, o => o.Value);
+        Assert.Equal(("60 FPS", "2", "1"), (options["ps2_patches"], options["ps2_cycle_rate"], options["hd_textures"]));
         string file = Assert.Single(Directory.GetFiles(options["ps2_patch_folder"]));
         Assert.Equal("SLUS-21050_80000003.pnach", Path.GetFileName(file));
         Assert.Contains("00200008", File.ReadAllText(file));
@@ -103,7 +103,7 @@ public sealed class GamePatchesTests : IDisposable
         Collection("SLUS-21050_80000004.pnach", Sample);
         var game = Ps2([1, 0, 0, 0x80, 2, 0, 0, 0]);
         Assert.Equal(GamePatches.None, GamePatches.For(game, Paths, ""));
-        Assert.Equal([("hd_textures", "1")], GamePatches.Options(game, Paths, "", new AppSettings { Widescreen = true, SixtyFps = true }));
+        Assert.Equal([("hd_textures", "0")], GamePatches.Options(game, Paths, "", new AppSettings { Widescreen = true, SixtyFps = true }));
     }
 
     private Game GameCube(string id, byte version)

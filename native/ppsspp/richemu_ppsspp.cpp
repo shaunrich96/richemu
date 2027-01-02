@@ -18,6 +18,7 @@
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/GPU/Vulkan/VulkanGraphicsContext.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
+#undef Status // from X11, which Vulkan brings along on Linux
 #include "Common/GPU/thin3d.h"
 #include "Common/Log/LogManager.h"
 #include "Common/Net/Resolve.h"
@@ -180,6 +181,8 @@ bool InitializeOnce() {
 	g_Config.iGPUBackend = (int)GPUBackend::VULKAN;
 	g_Config.iInternalResolution = scale;
 	g_Config.bReplaceTextures = host.Option("hd_textures", "") == "1";
+	g_Config.iTexScalingLevel = g_Config.bReplaceTextures ? 3 : 1; // sharpens what no pack replaces
+	g_Config.iTexScalingType = 0; // xBRZ
 	g_Config.bSaveNewTextures = false;
 	g_Config.bAutoUpgradeFirmware = false;
 	g_Config.bEnableWlan = false;

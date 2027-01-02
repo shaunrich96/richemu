@@ -104,7 +104,7 @@ public sealed partial class LibraryWindow : Window
             _ = KeepUpdatedAsync();
             await ScanAsync();
         };
-        Closed += (_, _) => { _closing.Cancel(); StopLooking(); _directWifi?.Dispose(); _pads?.Dispose(); _account?.Dispose(); _updates.Dispose(); _patchCollection?.Dispose(); _metadata.Dispose(); _db.Dispose(); };
+        Closed += (_, _) => { _closing.Cancel(); StopLooking(); _directWifi?.Dispose(); _pads?.Dispose(); _account?.Dispose(); _updates.Dispose(); _patchCollection?.Dispose(); _packs?.Dispose(); _metadata.Dispose(); _db.Dispose(); };
         try { _pads = new PadDriver(this); _pads.PadsChanged += ShowStatus; }
         catch (DllNotFoundException) { } // keyboard and mouse still work
         // Whatever goes wrong in the background is shown, never fatal: the library must stay open.
@@ -487,6 +487,7 @@ public sealed partial class LibraryWindow : Window
         finally { _scanning = false; }
         if (_all.Any(g => g.System == SystemId.Ps2)) _ = GetPatches();
         await FetchMetadataAsync();
+        _ = GetTexturesAsync();
     }
 
     private async Task FetchMetadataAsync()

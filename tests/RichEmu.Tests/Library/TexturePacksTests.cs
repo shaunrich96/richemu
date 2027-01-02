@@ -78,4 +78,22 @@ public sealed class TexturePacksTests : IDisposable
         Assert.Throws<InvalidDataException>(() => TexturePacks.Add(game, folder, Zip("../../outside.png")));
         Assert.False(TexturePacks.Has(folder));
     }
+
+    [Fact]
+    public void Skips_notes_that_stand_in_for_textures_kept_elsewhere()
+    {
+        string path = Path.Combine(_folder.Path, "notes.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create)) using (var writer = new StreamWriter(zip.CreateEntry("tex1_1.png").Open())) writer.Write("version https://git-lfs.github.com/spec/v1\noid sha256:00");
+        var game = Of(SystemId.GameCube, "gamecube-gale01");
+        Assert.Equal(0, TexturePacks.Add(game, TexturePacks.FolderFor(game, Paths)!, path));
+    }
+
+    [Theory]
+    [InlineData(SystemId.GameCube, "gamecube-gale01", "GAL/tex1_64x64_0123456789abcdef_14.dds", true)]
+    [InlineData(SystemId.GameCube, "gamecube-gale01", "GZLE01/tex1_64x64_0123456789abcdef_14.dds", false)]
+    [InlineData(SystemId.GameCube, "gamecube-gale01", "art/icon.png", false)]
+    [InlineData(SystemId.Ps2, "ps2-slus21050", "a/946426627c1292a1-5dd8fd5d5b9a7b0f-00005dd3.dds", true)]
+    [InlineData(SystemId.Psp, "psp-ulus10041", "ULUS10041/ui/a.png", false)]
+    [InlineData(SystemId.Dreamcast, "dreamcast-51000", "T1201N/1a2b3c4d.png", true)]
+    public void Recognizes_textures_by_their_names(SystemId system, string id, string name, bool fits) => Assert.Equal(fits, TexturePacks.Fits(Of(system, id), [name, "readme.md"]));
 }

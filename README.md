@@ -37,7 +37,8 @@ choose a game and then **Collections** to put it there. Deleting a collection ne
 ## Widescreen, 60 fps and HD textures
 Choose a game and then **Settings for this game**. Widescreen and 60 fps come from patches that people made for single games: for the PlayStation 2 RichEMU downloads the
 PCSX2 project's list the first time, and for the GameCube it has Dolphin's. Other GameCube and Dreamcast games can show more at the sides instead. Both are off until you turn them on.
-HD texture packs (a .zip file or a folder) work for PlayStation 2, GameCube, Dreamcast, PSP and PS Vita games. There are no cheats.
+Turn on HD textures and RichEMU looks on GitHub for a texture pack made for each PlayStation 2, GameCube, Dreamcast, PSP and PS Vita game, and installs it from its author's page.
+You can also add packs yourself (.zip, .7z or a folder). PSP and Dreamcast games without a pack get their textures sharpened. There are no cheats.
 
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses

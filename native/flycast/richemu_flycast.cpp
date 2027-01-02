@@ -170,6 +170,7 @@ void configure() {
   config::ThreadedRendering = false;
   config::DSPEnabled = true;
   config::CustomTextures = rich::option("hd_textures") == "1";
+  config::TextureUpscale.override(rich::option("hd_textures") == "1" ? 4 : 1);  // sharpens what no pack replaces
   config::RendererType = RenderType::Vulkan;
   config::RenderResolution = 480 * std::clamp(atoi(rich::option("dreamcast_scale", "1").c_str()), 1, 6);
   config::Widescreen = config::WidescreenGameHacks = false;

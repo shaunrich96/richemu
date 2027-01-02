@@ -35,8 +35,8 @@ public sealed record AppSettings
     public bool Widescreen { get; init; }
     /// <summary>60 pictures a second in games that ran at 30, where someone made a patch for it. Off, as on the console.</summary>
     public bool SixtyFps { get; init; }
-    /// <summary>Use the texture packs that the person added. Without one this changes nothing.</summary>
-    public bool HdTextures { get; init; } = true;
+    /// <summary>Find, download and use texture packs, and sharpen the textures of consoles whose engines can. Off, as on the console.</summary>
+    public bool HdTextures { get; init; }
     /// <summary>A few early Genesis games misbehave with the 6-button pad.</summary>
     public bool GenesisSixButtons { get; init; } = true;
     /// <summary>Shows the running game on the player's Discord profile.</summary>
