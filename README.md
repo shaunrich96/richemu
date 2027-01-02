@@ -47,6 +47,11 @@ Wi-Fi range that share no network, using Wi-Fi Direct. Everyone needs their own 
 
 Each device runs the whole game, and only button presses are sent (see `src/RichEmu.Coop/CoopSession.cs`).
 
+## Recording
+On Windows, press F9 during a game, or choose **Record video** in the pause menu, and again to stop. Videos are MP4 files in `Videos\RichEMU` with the game's
+picture and sound. Menus, pop-ups and the time spent paused aren't in them. A small red light in the corner of the screen shows that the game is being recorded.
+Windows' own encoder makes them, on the graphics card where it can. Settings has a smaller size for slower computers.
+
 ## Updates
 Every change on `main` that passes its checks is published as a release with a Windows installer. Installed copies look
 for the newest release on GitHub when the library opens and every six hours after that, download it in the background, and install it the next time the

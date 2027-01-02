@@ -94,4 +94,30 @@ public unsafe class PictureFilterTests
         var (pixels, _) = Tube.Mask(400, 300, 240, ScreenFilter.Scanlines);
         Assert.Single(pixels.Distinct());
     }
+
+    [Fact]
+    public void A_recording_gets_the_filter_too_and_the_window_is_left_alone()
+    {
+        var surface = SDL_CreateSurface(64, 48, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888);
+        var renderer = SDL_CreateSoftwareRenderer(surface);
+        SDL_Texture* Texture(SDL_TextureAccess access, int width, int height) => SDL_CreateTexture(renderer, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888, access, width, height);
+        var (picture, video) = ((nint)Texture(SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, 256, 240), (nint)Texture(SDL_TextureAccess.SDL_TEXTUREACCESS_TARGET, 1280, 960));
+        var pixels = new uint[256 * 240];
+        Array.Fill(pixels, 0xFF808080);
+        fixed (uint* data = pixels) SDL_UpdateTexture((SDL_Texture*)picture, null, (nint)data, 256 * 4);
+        SDL_RenderClear(renderer);
+        SDL_SetRenderTarget(renderer, (SDL_Texture*)video);
+        using (var filter = new PictureFilter(renderer)) Assert.True(filter.Draw((SDL_Texture*)picture, 256, 240, new Area(0, 0, 1280, 960), ScreenFilter.CurvedCrt));
+        Assert.True(SDL_GetRenderTarget(renderer) == (SDL_Texture*)video);
+        uint Middle(SDL_Surface* of) => ((uint*)((byte*)of->pixels + of->h / 2 * of->pitch))[of->w / 2] & 0xFFFFFF;
+        var drawn = SDL_RenderReadPixels(renderer, null);
+        Assert.Equal((1280, 960), (drawn->w, drawn->h));
+        Assert.NotEqual(0u, Middle(drawn));
+        SDL_SetRenderTarget(renderer, null);
+        SDL_RenderPresent(renderer);
+        Assert.Equal(0u, Middle(surface));
+        SDL_DestroySurface(drawn);
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroySurface(surface);
+    }
 }
