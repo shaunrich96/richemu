@@ -3,11 +3,12 @@ using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using RichEmu.Core;
 using RichEmu.Library;
+using RichEmu.Native;
 
 namespace RichEmu.App;
 
 /// <summary>The consoles' own system files: shows which are there, downloads those that may be, finds and adds the person's own.</summary>
-public sealed partial class LibraryWindow
+public sealed partial class LibraryView
 {
     private const string XboxGuide = "https://xemu.app/docs/required-files";
 
@@ -26,19 +27,20 @@ public sealed partial class LibraryWindow
     {
         var installed = BiosFiles.Installed(_paths.Bios);
         using var firmware = new Firmware(_paths.Bios);
-        SystemId[] needed = [SystemId.Ps2, SystemId.Ps3, SystemId.Vita, SystemId.Xbox];
+        SystemId[] needed = [.. new[] { SystemId.Ps2, SystemId.Ps3, SystemId.Vita, SystemId.Xbox }.Where(CoreFactory.Available)];
         SystemId[] missing = [.. needed.Where(firmware.Needed)], downloads = [.. missing.Where(Firmware.CanDownload)];
 
         _biosNews = Note(_biosActivity ?? news ?? "");
         _biosNews.IsVisible = _biosNews.Text != "";
         List<Control> content =
         [
-            Note("Some consoles can't start a game without files of their own. Everything you add is copied into RichEMU's BIOS folder; your own files stay where they are."),
+            Note(needed.Length == 0 ? "No console that RichEMU plays on a phone needs files of its own. Everything you add is copied; your own files stay where they are."
+                : "Some consoles can't start a game without files of their own. Everything you add is copied into RichEMU's BIOS folder; your own files stay where they are."),
             _biosNews,
         ];
         if (_fetchingFirmware is not null) content.Add(Flat("plain", "Stop downloading", () => { _fetchingFirmware?.Cancel(); }));
         else if (downloads.Length > 0) content.Add(Flat("play", downloads.Length == 1 ? $"Download what {ConsoleName(downloads[0])} needs" : "Download everything available", () => DownloadBios(downloads)));
-        content.Add(Flat(downloads.Length > 0 ? "plain" : "play", "Search this PC for BIOS files", () => SearchBios()));
+        content.Add(Flat(downloads.Length > 0 ? "plain" : "play", $"Search this {Device.Kind} for BIOS files", () => SearchBios()));
         content.Add(Flat("plain", "Add BIOS files", () => AddBios(null)));
 
         void Row(SystemId system, string status, string? add, string? download)
@@ -51,6 +53,9 @@ public sealed partial class LibraryWindow
         string Ready(SystemId system) => "Ready. " + string.Join(" ", installed.Where(f => f.Kind.System() == system)
             .Select(f => $"{f.Kind.Label()}: {Path.GetFileName(f.Path)}{(f.Detail == "" ? "" : $" ({f.Detail})")}."));
 
+        if (needed.Length > 0) NeededRows();
+        void NeededRows()
+        {
         var ps2 = installed.FirstOrDefault(f => f.Kind == BiosKind.Ps2);
         Row(SystemId.Ps2, ps2 switch
             {
@@ -68,6 +73,8 @@ public sealed partial class LibraryWindow
         Row(SystemId.Xbox, boot && bios ? Ready(SystemId.Xbox) : XboxNeeds(boot, bios), "Add my Xbox files", null);
         if (!boot || !bios) content.Add(Flat("plain", "Read about the Xbox files on xemu's page", () => OpenPage(XboxGuide)));
 
+        }
+
         content.Add(Head("Only if a game doesn't work well"));
         content.Add(Note("These consoles have a replacement built in. A BIOS from the real console can help with a few games. The other consoles never need one."));
         foreach (var system in new[] { SystemId.Ps1, SystemId.Saturn, SystemId.Dreamcast })
@@ -76,7 +83,7 @@ public sealed partial class LibraryWindow
             if (own.Count > 0) content.Add(Note($"{ConsoleName(system)}: {string.Join(", ", own.Select(f => Path.GetFileName(f.Path) + (f.Detail == "" ? "" : $" ({f.Detail})")))}"));
             content.Add(Flat("plain", $"Add a {ConsoleName(system)} BIOS", () => AddBios(system)));
         }
-        content.AddRange([Flat("plain", "Open the BIOS folder", OpenBiosFolder), Flat("plain", "Back to Settings", ShowSettings), Flat("plain", "Close", CloseOverlay)]);
+        content.AddRange([.. Device.IsPhone ? [] : new[] { Flat("plain", "Open the BIOS folder", OpenBiosFolder) }, Flat("plain", "Back to Settings", ShowSettings), Flat("plain", "Close", CloseOverlay)]);
         OpenOverlay("BIOS files", [.. content]);
     }
 
@@ -132,8 +139,7 @@ public sealed partial class LibraryWindow
     /// <param name="report">Told what happened, instead of the page in Settings.</param>
     private async void AddBios(SystemId? wanted, Action<string>? report = null)
     {
-        var chosen = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = wanted is { } w ? $"Choose the {ConsoleName(w)} files" : "Choose BIOS files, or .zip files with them", AllowMultiple = true });
-        string[] files = [.. chosen.Select(f => f.TryGetLocalPath()).OfType<string>()];
+        string[] files = await PickFilesAsync(wanted is { } w ? $"Choose the {ConsoleName(w)} files" : "Choose BIOS files, or .zip files with them", several: true);
         if (files.Length == 0) return;
         Say("Copying the files");
         string news;
@@ -160,8 +166,8 @@ public sealed partial class LibraryWindow
     {
         if (_searchingBios) return;
         _searchingBios = true;
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string[] places = [Path.Combine(home, "Downloads"), Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), .. _db.Folders];
+        if (!await Device.MayReadFilesAsync(this)) { _searchingBios = false; AskForFiles(() => SearchBios(report)); return; }
+        string[] places = [.. Device.LikelyFolders, .. _db.Folders];
         TellBios("Looking in Downloads, Desktop, Documents and your game folders");
         string news;
         try
@@ -178,7 +184,7 @@ public sealed partial class LibraryWindow
 
     private async void OpenPage(string address)
     {
-        if (!await Launcher.LaunchUriAsync(new Uri(address))) SayBriefly($"The page could not be opened: {address}");
+        if (!await Top!.Launcher.LaunchUriAsync(new Uri(address))) SayBriefly($"The page could not be opened: {address}");
     }
 
     // ---- when a game needs them
@@ -239,7 +245,7 @@ public sealed partial class LibraryWindow
             content.Add(fetch);
         }
         content.Add(Flat(Firmware.CanDownload(game.System) ? "plain" : "play", game.System == SystemId.Xbox ? "I have the files: choose them" : "I have the file: choose it", () => AddBios(game.System, Continue)));
-        content.Add(Flat("plain", "Search this PC for it", () => SearchBios(Continue)));
+        content.Add(Flat("plain", $"Search this {Device.Kind} for it", () => SearchBios(Continue)));
         if (game.System == SystemId.Xbox) content.Add(Flat("plain", "Read about these files on xemu's page", () => OpenPage(XboxGuide)));
         if (isSony) content.Add(Flat("plain", "Play without it, for homemade games", () => { own?.Cancel(); CloseOverlay(); Start(game); }));
         content.Add(Flat("plain", "Cancel", () => { own?.Cancel(); CloseOverlay(); }));

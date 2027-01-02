@@ -38,12 +38,15 @@ public sealed class Updates : IDisposable
     }
 
     /// <summary>Only a copy made by RichEMU-Setup can be updated by it. Others are a folder someone unpacked or built.</summary>
-    public static bool Available => OperatingSystem.IsWindows() && File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
+    public static bool Available => Device.CanUpdate;
+
+    /// <summary>What the installer for this kind of device is called in a release.</summary>
+    private static string SetupName(string version) => Device.IsPhone ? $"RichEMU-{version}.apk" : $"RichEMU-Setup-{version}.exe";
 
     /// <summary>The version that is downloaded and can be installed now.</summary>
     public string? ReadyVersion => Load()?.Version;
 
-    private string SetupPath(string version) => Path.Combine(_folder, $"RichEMU-Setup-{version}.exe");
+    private string SetupPath(string version) => Path.Combine(_folder, SetupName(version));
 
     private Waiting? Load()
     {
@@ -61,7 +64,7 @@ public sealed class Updates : IDisposable
     // Parsing also keeps anything but a plain version number out of the file name.
     private bool IsNewer(string? version) => Version.TryParse(version, out var v) && v.ToString(v.Revision >= 0 ? 4 : v.Build >= 0 ? 3 : 2) == version && v > _current;
 
-    /// <summary>Reads GitHub's answer. Null if it isn't a finished release with a Windows installer.</summary>
+    /// <summary>Reads GitHub's answer. Null if it isn't a finished release with an installer for this kind of device.</summary>
     public static Release? Read(JsonElement release)
     {
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean()) return null;
@@ -69,7 +72,7 @@ public sealed class Updates : IDisposable
         if (!tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version) || version.Build < 0 || version.Revision >= 0 || version.ToString() != tag[1..]) return null;
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
-            if (asset.GetProperty("name").GetString() != $"RichEMU-Setup-{version}.exe") continue;
+            if (asset.GetProperty("name").GetString() != SetupName(version.ToString())) continue;
             string digest = asset.TryGetProperty("digest", out var d) ? d.GetString() ?? "" : "";
             long size = asset.GetProperty("size").GetInt64();
             if (!digest.StartsWith("sha256:") || digest.Length != 7 + 64 || !digest[7..].All(char.IsAsciiHexDigit) || size is <= 0 or > LargestSetup) return null;
@@ -87,7 +90,7 @@ public sealed class Updates : IDisposable
             if (response.StatusCode == HttpStatusCode.NotFound) return UpdateResult.NothingPublished;
             response.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
-            if (Read(json.RootElement) is not { } release) return UpdateResult.Failed;
+            if (Read(json.RootElement) is not { } release) return Device.IsPhone ? UpdateResult.UpToDate : UpdateResult.Failed; // the phone's file joins a release a little later
             string version = release.Version.ToString();
             if (release.Version <= _current) return UpdateResult.UpToDate;
             if (Load() is { } waiting && waiting.Version == version && waiting.Sha256 == release.Sha256) return UpdateResult.Ready;
@@ -130,7 +133,7 @@ public sealed class Updates : IDisposable
                 return false;
             }
         }
-        foreach (string old in Directory.GetFiles(_folder, "RichEMU-Setup-*.exe")) File.Delete(old);
+        foreach (string old in Directory.GetFiles(_folder, SetupName("*"))) File.Delete(old);
         File.Move(part, SetupPath(version));
         Save(new Waiting(version, release.Sha256, false));
         return true;
@@ -172,11 +175,12 @@ public static class RunningMark
     private static Mutex? _mark;
 
     /// <summary>Returns true if no other copy, such as one playing a game, was open.</summary>
-    public static bool Set() { _mark = new Mutex(false, Name, out bool alone); return alone; }
+    public static bool Set() { if (Device.IsPhone) return true; _mark = new Mutex(false, Name, out bool alone); return alone; }
 
     /// <summary>Takes the mark away if this is the only copy, so that the installer may run.</summary>
     public static bool Release()
     {
+        if (Device.IsPhone) return true; // Android closes the app itself before it installs
         _mark?.Dispose();
         if (Set()) { _mark!.Dispose(); _mark = null; return true; }
         return false;

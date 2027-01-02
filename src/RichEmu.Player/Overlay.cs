@@ -14,6 +14,21 @@ public sealed class Overlay : IDisposable
     private readonly SKTypeface _bold = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold) ?? SKTypeface.Default;
     private readonly Dictionary<string, SKImage?> _pictures = [];
     private SKBitmap _bitmap = new(1, 1);
+    private readonly List<(SKRect Area, int Item, float Middle)> _spots = [];
+
+    /// <summary>Draws for fingers: larger, and without the names of a controller's buttons.</summary>
+    public bool Touch { get; init; }
+    /// <summary>The first item on screen, how many fit and how tall each is, as last drawn.</summary>
+    public (int First, int Visible, float Row) Rows { get; private set; }
+    public const int BackSpot = -1;
+
+    /// <summary>Which item was drawn here, and which half of its value was touched. Places are fractions of the screen.</summary>
+    public (int Item, int Side)? At(float x, float y)
+    {
+        (x, y) = (x * Width, y * Height);
+        foreach (var (area, item, middle) in _spots) if (area.Contains(x, y)) return (item, x < middle && x > middle - area.Width * 0.3f ? -1 : 1);
+        return null;
+    }
 
     public int Width => _bitmap.Width;
     public int Height => _bitmap.Height;
@@ -25,7 +40,7 @@ public sealed class Overlay : IDisposable
         IReadOnlyList<Toast> toasts, IReadOnlyList<PadInput> pressed)
     {
         // Text stays sharp at 1080p; anything above that is scaled up by the graphics card.
-        float shrink = Math.Min(1f, 1080f / screenHeight);
+        float shrink = Math.Min(1f, 1080f / Math.Min(screenWidth, screenHeight));
         int width = Math.Max(1, (int)(screenWidth * shrink)), height = Math.Max(1, (int)(screenHeight * shrink));
         if (_bitmap.Width != width || _bitmap.Height != height)
         {
@@ -34,7 +49,8 @@ public sealed class Overlay : IDisposable
         }
         using var canvas = new SKCanvas(_bitmap);
         canvas.Clear(SKColors.Transparent);
-        float unit = height / 720f;
+        float unit = Touch ? Math.Min(height / 440f, width / 440f) : height / 720f;
+        _spots.Clear();
         if (page is not null) DrawMenu(canvas, width, height, unit, gameTitle, page, pressed);
         if (prompt is not null) DrawPrompt(canvas, width, height, unit, prompt, promptDetail);
         DrawToasts(canvas, width, unit, toasts);
@@ -47,18 +63,35 @@ public sealed class Overlay : IDisposable
         using (var shade = new SKPaint())
         {
             shade.Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(width, 0),
-                [Night.WithAlpha(0xF8), Night.WithAlpha(0xEE), Night.WithAlpha(0x70)], [0, 0.55f, 1], SKShaderTileMode.Clamp);
+                [Night.WithAlpha(0xF8), Night.WithAlpha(0xEE), Night.WithAlpha(Touch ? (byte)0xC0 : (byte)0x70)], [0, 0.55f, 1], SKShaderTileMode.Clamp);
             canvas.DrawRect(0, 0, width, height, shade);
         }
-        float left = 72 * u, right = Math.Min(width - 48 * u, 800 * u);
-        if (gameTitle is null) DrawLogo(canvas, left, 24 * u, Math.Max(1, MathF.Round(2 * u)));
-        else Text(canvas, gameTitle, left, 72 * u, 18 * u, Muted, _regular, right - left);
-        Text(canvas, page.Title, left, 114 * u, 38 * u, Ink, _bold, right - left);
+        float left = (Touch ? Math.Max(36, width / u * 0.06f) : 72) * u, right = Math.Min(width - (Touch ? 24 : 48) * u, (Touch ? 640 : 800) * u);
+        if (Touch)
+        {
+            // Turned upright, the menu hangs lower, where a thumb reaches it and below a camera in the screen.
+            float down = height > width ? 60 * u : 0;
+            canvas.Translate(0, down);
+            height -= (int)down;
+            if (gameTitle is not null) Text(canvas, gameTitle, left, 30 * u, 15 * u, Muted, _regular, right - left - 90 * u);
+            Text(canvas, page.Title, left, 62 * u, 28 * u, Ink, _bold, right - left - 90 * u);
+            var back = new SKRect(right - 84 * u, 20 * u, right, 64 * u);
+            using (var edge = new SKPaint { Color = Muted, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f * u }) canvas.DrawRoundRect(back, 8 * u, 8 * u, edge);
+            Centered(canvas, "Back", back.MidX, back.MidY + 6 * u, 18 * u, Ink, _bold, back.Width);
+            _spots.Add((SKRect.Create(back.Left, back.Top + down, back.Width, back.Height), BackSpot, 0));
+        }
+        else
+        {
+            if (gameTitle is null) DrawLogo(canvas, left, 24 * u, Math.Max(1, MathF.Round(2 * u)));
+            else Text(canvas, gameTitle, left, 72 * u, 18 * u, Muted, _regular, right - left);
+            Text(canvas, page.Title, left, 114 * u, 38 * u, Ink, _bold, right - left);
+        }
 
         bool tall = page.Items.Any(i => i.Detail is not null);
-        float row = (tall ? 68 : 46) * u, top = 146 * u, bottom = height - 70 * u;
+        float row = (tall ? 68 : Touch ? 50 : 46) * u, top = (Touch ? 82 : 146) * u, bottom = height - (Touch ? 44 : 70) * u;
         int visible = Math.Max(1, (int)((bottom - top) / row));
-        int first = Math.Clamp(page.Selected - visible / 2, 0, Math.Max(0, page.Items.Count - visible));
+        int first = Math.Clamp(page.First ?? page.Selected - visible / 2, 0, Math.Max(0, page.Items.Count - visible));
+        Rows = (first, visible, row / Height);
         for (int i = first; i < Math.Min(page.Items.Count, first + visible); i++)
         {
             var item = page.Items[i];
@@ -75,8 +108,11 @@ public sealed class Overlay : IDisposable
                 x += size + 14 * u;
             }
             string value = item.Value?.Invoke() ?? "";
-            if (item.Adjust is not null && selected) value = $"\u2039  {value}  \u203A";
+            if (item.Adjust is not null && (selected || Touch && item.Enabled)) value = $"\u2039  {value}  \u203A";
             float valueWidth = value.Length == 0 ? 0 : Math.Min(Measure(value, 20 * u, _regular), (right - x) * 0.55f);
+            var spot = area;
+            spot.Offset(canvas.TotalMatrix.TransX, canvas.TotalMatrix.TransY);
+            _spots.Add((spot, i, item.Adjust is null ? 0 : right - valueWidth / 2 - 14 * u));
             float baseline = item.Detail is null ? area.MidY + 7 * u : area.Top + 27 * u;
             Text(canvas, item.Label, x, baseline, 21 * u, color, selected || tall ? _bold : _regular, right - x - valueWidth - 28 * u);
             if (value.Length > 0) Text(canvas, value, right - valueWidth - 14 * u, baseline, 20 * u, selected ? Night : Muted, _regular, valueWidth + 2);
@@ -88,12 +124,21 @@ public sealed class Overlay : IDisposable
             float track = visible * row, length = track * visible / page.Items.Count;
             canvas.DrawRoundRect(right + 10 * u, top + (track - length) * first / Math.Max(1, page.Items.Count - visible), 4 * u, length, 2 * u, 2 * u, bar);
         }
-        if (page.ShowInputs)
+        if (page.ShowInputs && right + 120 * u < width)
         {
             Text(canvas, "Pressed now", right + 48 * u, 146 * u, 16 * u, Muted, _regular, 260 * u);
             for (int i = 0; i < Math.Min(8, pressed.Count); i++) Text(canvas, ControlNames.Of(pressed[i]), right + 48 * u, (180 + i * 32) * u, 24 * u, Accent, _bold, 300 * u);
         }
-        Text(canvas, page.Hint ?? "A Select     B Back", left, height - 32 * u, 16 * u, Muted, _regular, width - left);
+        Text(canvas, Hint(page), left, height - (Touch ? 16 : 32) * u, 16 * u, Muted, _regular, width - left - 8 * u);
+        canvas.ResetMatrix();
+    }
+
+    private string Hint(MenuPage page)
+    {
+        if (!Touch) return page.Hint ?? "A Select     B Back";
+        // What a controller's buttons do is of no use to a finger.
+        var parts = (page.Hint ?? "").Split("     ").Where(p => p.Length > 0 && !(p.Length > 1 && p[1] == ' ' && p[0] is 'A' or 'B' or 'X' or 'Y') && !p.StartsWith("Left and right"));
+        return string.Join("     ", parts);
     }
 
     private static void DrawLogo(SKCanvas canvas, float x, float y, float unit)

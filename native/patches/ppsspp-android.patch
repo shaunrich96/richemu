@@ -10,3 +10,12 @@ index 48d7c77..019699a 100644
  #include "ppsspp_config.h"
  #include "Camera.h"
  #include "Core/Config.h"
+diff --git a/Core/Util/PathUtil.cpp b/Core/Util/PathUtil.cpp
+index caa91ba..fb30751 100644
+--- a/Core/Util/PathUtil.cpp
++++ b/Core/Util/PathUtil.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include <algorithm>
+ #include <string_view>
+ 

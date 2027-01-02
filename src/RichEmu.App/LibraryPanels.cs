@@ -12,11 +12,12 @@ using RichEmu.Core;
 using RichEmu.Core.Discord;
 using RichEmu.Core.Storage;
 using RichEmu.Library;
+using RichEmu.Native;
 
 namespace RichEmu.App;
 
 /// <summary>Settings and the editing panels, shown over the library.</summary>
-public sealed partial class LibraryWindow
+public sealed partial class LibraryView
 {
     private AchievementService? _account;
     private DispatcherTimer? _accountTimer;
@@ -26,19 +27,20 @@ public sealed partial class LibraryWindow
         StopLooking();
         _settingsGame = null;
         if (!_overlay.IsVisible) _focusBeforeOverlay = FocusManager?.GetFocusedElement();
-        var panel = new StackPanel { Spacing = 14, Margin = new Thickness(34, 28, 34, 32) };
+        var panel = new StackPanel { Spacing = 14, Margin = _compact ? new Thickness(20, 18, 20, 32) : new Thickness(34, 28, 34, 32) };
+        if (_compact) panel.Children.Add(CompactBack());
         panel.Children.Add(new TextBlock { Text = title, FontSize = 32, FontWeight = FontWeight.Bold });
         panel.Children.AddRange(content);
         _overlay.Children.Clear();
         _overlay.Children.Add(new Border { Background = new SolidColorBrush(Colors.Black, 0.72) });
         _overlay.Children.Add(new Border
         {
-            Width = 560, HorizontalAlignment = HorizontalAlignment.Right, Background = Brush(Look.Room), BorderBrush = Brush(Look.Line), BorderThickness = new Thickness(1, 0, 0, 0),
+            Width = _compact ? double.NaN : 560, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Right, Background = Brush(Look.Room), BorderBrush = Brush(Look.Line), BorderThickness = new Thickness(1, 0, 0, 0),
             Child = new ScrollViewer { Content = panel },
         });
         KeyboardNavigation.SetTabNavigation(_overlay, KeyboardNavigationMode.Cycle);
         _overlay.IsVisible = true;
-        Dispatcher.UIThread.Post(() => panel.GetVisualDescendants().OfType<InputElement>().FirstOrDefault(c => c.Focusable && c is Button or TextBox or ComboBox)?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
+        FocusFirst(panel, _compact ? 1 : 0);
     }
 
     private void CloseOverlay()
@@ -80,7 +82,7 @@ public sealed partial class LibraryWindow
             DockPanel.SetDock(remove, Dock.Right);
             folders.Children.Add(new DockPanel { Children = { remove, new TextBlock { Text = folder, TextTrimming = TextTrimming.PrefixCharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } } });
         }
-        if (_db.Folders.Count > 0) folders.Children.Add(Note("Removing a folder keeps its games in the library. Nothing is deleted from your computer."));
+        if (_db.Folders.Count > 0) folders.Children.Add(Note($"Removing a folder keeps its games in the library. Nothing is deleted from your {Device.Kind}."));
 
         OpenOverlay("Settings",
         [
@@ -91,7 +93,7 @@ public sealed partial class LibraryWindow
             Choice("Look", LookChoices, settings.Smooth, v => Keep(s => s with { Smooth = v })),
             Choice("TV filter", FilterChoices, settings.Filter, v => Keep(s => s with { Filter = v })),
             Note("The TV filter is for consoles that were played on a television. Handhelds keep a clean picture. Each game can also have its own picture settings, from its page in the library."),
-            .. DetailSystems.Select(c => Choice($"{c.Name} detail", DetailChoices(c.System), settings.DetailFor(c.System)!.Value, v => Keep(s => s.WithDetail(c.System, v)))),
+            .. DetailSystems.Where(c => CoreFactory.Available(c.System)).Select(c => Choice($"{c.Name} detail", DetailChoices(c.System), settings.DetailFor(c.System)!.Value, v => Keep(s => s.WithDetail(c.System, v)))),
             Choice("SNES picture", SnesChoices, settings.SnesAccurate, v => Keep(s => s with { SnesAccurate = v })),
             Note("Save states made with one SNES setting can't be loaded with the other. Normal in-game saves always work."),
             .. GeneralEnhancements(settings, Keep),
@@ -102,19 +104,20 @@ public sealed partial class LibraryWindow
             Head("Genesis controller"),
             Choice("Controller type", [("6 buttons", true), ("3 buttons, for a few older games", false)], settings.GenesisSixButtons, v => Keep(s => s with { GenesisSixButtons = v })),
             Head("Button response"),
-            Choice("NES, SNES, Genesis and Game Boy systems", [("Same as the console", 0), ("Faster", 1), ("Fastest, needs a fast computer", 2)], settings.RunAhead, v => Keep(s => s with { RunAhead = v })),
+            Choice("NES, SNES, Genesis and Game Boy systems", [("Same as the console", 0), ("Faster", 1), ($"Fastest, needs a fast {Device.Kind}", 2)], settings.RunAhead, v => Keep(s => s with { RunAhead = v })),
             Note("Shows what your buttons do one or two frames sooner, to make up for the delay of modern screens. If a game looks jumpy on Fastest, choose Faster. Games played together always respond the same as the console."),
             Head("Console BIOS files"),
-            Note("PlayStation 2, PlayStation 3, PS Vita and Xbox games need system files of the console. RichEMU can download some of them, and find or add the ones you have."),
+            Note(Device.IsPhone ? "Everything RichEMU plays on a phone works without them. A BIOS from the real console can help with a few games."
+                : "PlayStation 2, PlayStation 3, PS Vita and Xbox games need system files of the console. RichEMU can download some of them, and find or add the ones you have."),
             Flat("play", "Set up BIOS files", () => ShowBios()),
-            .. DiscordPresence.Available ? [Head("Discord"), Choice("Show the game I'm playing on my Discord profile", [("Yes", true), ("No", false)], settings.ShowOnDiscord, v => Keep(s => s with { ShowOnDiscord = v })),
+            .. DiscordPresence.Available && !Device.IsPhone ? [Head("Discord"), Choice("Show the game I'm playing on my Discord profile", [("Yes", true), ("No", false)], settings.ShowOnDiscord, v => Keep(s => s with { ShowOnDiscord = v })),
                 Note("The Discord app has to be open on this computer. A change counts from the next game you start.")] : Array.Empty<Control>(),
             Head("Save backup and sync"),
-            Note(settings.SaveFolder.Length > 0 ? "Your saves are backed up after every game." : "Keep a copy of your saves, and carry on with them on your other PCs."),
+            Note(settings.SaveFolder.Length > 0 ? "Your saves are backed up after every game." : "Keep a copy of your saves, and carry on with them on your other devices."),
             Flat("play", settings.SaveFolder.Length > 0 ? "Manage save backup" : "Set up save backup", ShowSaves),
             Head("Playing together"), NameField(),
             Head("Updates"), UpdatePanel(settings.AutoUpdate, v => Keep(s => s with { AutoUpdate = v })),
-            Head("About"), Note(Credits), Flat("plain", "Close", CloseOverlay),
+            Head("About"), Note(Credits), .. Device.LicenseFolder is { } licenses ? new[] { Flat("plain", "Read the licenses", () => ShowLicenses(licenses)) } : [], Flat("plain", "Close", CloseOverlay),
         ]);
     }
 
@@ -125,7 +128,7 @@ public sealed partial class LibraryWindow
         try
         {
             Directory.CreateDirectory(folder);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true })?.Dispose();
+            Device.OpenFolder(folder);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { SayBriefly(problem); }
     }
@@ -138,8 +141,16 @@ public sealed partial class LibraryWindow
         .7z files are opened with SharpCompress (MIT license).
         Trophies by RetroAchievements (rcheevos, MIT license).
         Game names and details from libretro-database (CC BY-SA 4.0), artwork from the libretro thumbnails project, descriptions from Wikipedia (CC BY-SA 4.0).
-        The full licenses are in the licenses folder.
+        {(Device.LicenseFolder is null ? "The full licenses are in the licenses folder." : "The source code is at github.com/shaunrich96/richemu.")}
         """;
+
+    /// <summary>For devices on which the app's own folder can't be opened.</summary>
+    private void ShowLicenses(string folder)
+    {
+        if (!Directory.Exists(folder)) { SayBriefly("RichEMU is still unpacking its files. Try again in a moment."); return; }
+        OpenOverlay("Licenses", [.. Directory.GetFiles(folder).Order().Select(file => Flat("plain", Path.GetFileNameWithoutExtension(file), () =>
+            OpenOverlay(Path.GetFileNameWithoutExtension(file), Note(File.ReadAllText(file)), Flat("plain", "Back to the list", () => ShowLicenses(folder))))), Flat("plain", "Back to Settings", ShowSettings)]);
+    }
 
     private Control AccountPanel()
     {
@@ -171,7 +182,7 @@ public sealed partial class LibraryWindow
             button = Flat("play", "Sign in", SignIn);
             panel.Children.AddRange([Note("Sign in to earn trophies while you play. Your password goes only to RetroAchievements and isn't kept."),
                 Field("Username", user), Field("Password", password), problem, button]);
-            if (!AccountStore.CanRemember) panel.Children.Add(Note("On this computer the sign-in can't be remembered after RichEMU closes."));
+            if (!AccountStore.CanRemember) panel.Children.Add(Note("On this device the sign-in can't be remembered after RichEMU closes."));
         }
         if (_account is null)
         {
@@ -212,8 +223,7 @@ public sealed partial class LibraryWindow
 
     private async void ChoosePicture(Game game)
     {
-        var chosen = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choose a picture", FileTypeFilter = [FilePickerFileTypes.ImageAll] });
-        if (chosen.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        if ((await PickFilesAsync("Choose a picture", FilePickerFileTypes.ImageAll)).FirstOrDefault() is not { } path) return;
         try
         {
             using (var check = File.OpenRead(path)) using (new Bitmap(check)) { }
@@ -269,12 +279,13 @@ public sealed partial class LibraryWindow
             string[] parts = step[(colon + 1)..].Split(' ', 2);
             switch (parts[0])
             {
-                case "key": PadDriver.Press(this, Enum.Parse<Key>(parts[1])); break;
+                case "key": PadDriver.Press(Top!, Enum.Parse<Key>(parts[1])); break;
                 case "click": this.GetVisualDescendants().OfType<Button>().First(b => Named(b, parts[1])).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); break;
                 case "wait": // for a button to appear and be usable, for at most 30 seconds
                     for (int i = 0; i < 300 && !this.GetVisualDescendants().OfType<Button>().Any(b => b.IsEnabled && Named(b, parts[1])); i++) await Task.Delay(100);
                     break;
                 case "words": File.WriteAllLines(parts[1], this.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text ?? "")); break;
+                case "play": Play(_all.First(g => g.Title == parts[1])); break;
                 case "text": _search.Text = parts[1]; break;
                 case "type": ((TextBox)FocusManager!.GetFocusedElement()!).Text = parts[1]; break;
                 case "sort": _orderBox.SelectedItem = parts[1]; break;
@@ -282,7 +293,7 @@ public sealed partial class LibraryWindow
                 case "shot":
                     using (var picture = new RenderTargetBitmap(new PixelSize((int)Bounds.Width, (int)Bounds.Height))) { picture.Render(this); picture.Save(parts[1], new PngBitmapEncoderOptions()); }
                     break;
-                case "quit": Close(); return;
+                case "quit": Device.Close(this); return;
             }
         }
     }

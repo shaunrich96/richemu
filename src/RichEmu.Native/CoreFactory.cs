@@ -6,10 +6,14 @@ namespace RichEmu.Native;
 public static class CoreFactory
 {
     /// <summary>Folder holding the engine libraries; next to the app unless RICHEMU_ENGINES says otherwise.</summary>
-    public static string EngineFolder =>
+    public static string EngineFolder { get; set; } =
         Environment.GetEnvironmentVariable("RICHEMU_ENGINES") ?? Path.Combine(AppContext.BaseDirectory, "engines");
 
-    public static string ResourceFolder => Path.Combine(EngineFolder, "resources");
+    /// <summary>The engines' own data. Android keeps libraries in a folder where nothing else can be.</summary>
+    public static string ResourceFolder { get => field ?? Path.Combine(EngineFolder, "resources"); set; }
+
+    /// <summary>Whether this kind of device can run a system's games. Some engines only make code for the processors of PCs.</summary>
+    public static bool Available(SystemId system) => !OperatingSystem.IsAndroid() || system is not (SystemId.Xbox or SystemId.Vita or SystemId.Ps2 or SystemId.Ps3);
 
     public static IEmulatorCore Create(SystemId system) => new NativeCore(system, LibraryFor(system));
 

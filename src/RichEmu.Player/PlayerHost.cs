@@ -31,10 +31,13 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private readonly RawPad[] _lastRaw = [new(), new(), new(), new()];
     private readonly InputMapper _padInput, _keyInput;
     private readonly TouchPointer _touch = new();
+    private readonly TouchPad? _touchPad;
+    private TouchPadView? _touchPadView;
+    private readonly MenuTouch _menuTouch;
     private readonly CombinedInput _input;
     private readonly Menu _menu = new();
     private readonly MenuNavigator _navigator = new();
-    private readonly Overlay _overlay = new();
+    private readonly Overlay _overlay = new() { Touch = TouchControls };
     private readonly ControlsMenu _controls;
     private readonly TestScript? _script = TestScript.FromEnvironment();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -62,7 +65,10 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private bool _quit;
     private int? _unplugged; // the player whose controller is missing
     private bool _saveWarned;
-    private (int Menu, int Toasts, int Pressed, string? Prompt) _drawn = (-1, 0, 0, null);
+    private (int Menu, int Toasts, int Pressed, string? Prompt, int Width, int Height) _drawn = (-1, 0, 0, null, 0, 0);
+
+    /// <summary>Whether this device is played with fingers: then the console's buttons are drawn on the screen and menus are made for taps.</summary>
+    public static bool TouchControls { get; } = OperatingSystem.IsAndroid() || Environment.GetEnvironmentVariable("RICHEMU_TEST_TOUCH") == "1";
     private double _playedSeconds;
 
     private PlayerHost(PlayRequest request, IReadOnlyList<Disc> discs, string gamePath)
@@ -77,7 +83,9 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _mappings.Changed += () => _profiles.Clear();
         _padInput = new InputMapper(player => Profile(PadGuid(player), player));
         _keyInput = new InputMapper(player => Profile(MappingStore.Keyboard, player));
-        _input = new CombinedInput(_padInput, _keyInput, _touch);
+        _touchPad = TouchControls ? new TouchPad(_game.System) : null;
+        _input = new CombinedInput([_padInput, _keyInput, _touch, .. _touchPad is null ? [] : new IInputState[] { _touchPad }]);
+        _menuTouch = new MenuTouch(_menu, _overlay);
         _controls = new ControlsMenu(_mappings, _pads, _menu, _navigator, _script, (title, text) => Show(title, text, null)) { System = _game.System, GameId = _game.Id };
 
         var core = (NativeCore)CoreFactory.Create(_game.System);
@@ -124,7 +132,9 @@ public sealed unsafe partial class PlayerHost : IDisposable
         try { if (discs.Count > 0) card = new SaveStore(request.Paths.Saves).CardOwner([.. discs.Select(d => d.GameId)]); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"The saves of {request.Game.Title} could not be read. {e.Message}"; }
         // Two copies of one game would overwrite each other's saves. Someone visiting another player's game saves nothing.
-        using var only = new Mutex(false, "RichEMU-" + card + (request.Coop is { IsHost: false } ? "-" + Environment.ProcessId : ""));
+        // Android has no names for these, and its games all run in one place, where a second one can't be opened.
+        string? mark = OperatingSystem.IsAndroid() ? null : "RichEMU-" + card + (request.Coop is { IsHost: false } ? "-" + Environment.ProcessId : "");
+        using var only = new Mutex(false, mark);
         try { if (!only.WaitOne(0)) return $"{request.Game.Title} is already running."; }
         catch (AbandonedMutexException) { } // the last run ended badly; the game is ours now
         var context = SynchronizationContext.Current;
@@ -170,7 +180,11 @@ public sealed unsafe partial class PlayerHost : IDisposable
                 if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) RequestQuit();
                 // Alt+Tab and the like: don't let a game run on while the player is elsewhere.
                 if (e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
+                // Android may end the app at any time after this, so everything is saved now.
+                if (e.Type == SDL_EventType.SDL_EVENT_WILL_ENTER_BACKGROUND) { if (_menu.IsOpen) _autoSaver.Flush(); else Pause(); }
                 if (e.Type is SDL_EventType.SDL_EVENT_RENDER_TARGETS_RESET or SDL_EventType.SDL_EVENT_RENDER_DEVICE_RESET) _filter?.Dispose();
+                if (e.Type == SDL_EventType.SDL_EVENT_RENDER_DEVICE_RESET) ForgetPictures();
+                if (e.Type == SDL_EventType.SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_Scancode.SDL_SCANCODE_AC_BACK && !_controls.Waiting) GoBack();
                 _pads.Handle(e);
                 HandleTouch(e);
                 HandleRecordKey(e);
@@ -199,16 +213,55 @@ public sealed unsafe partial class PlayerHost : IDisposable
     {
         if (_game.System.HasTouchScreen() && HandleMouse(e)) return;
         if (e.Type is not (SDL_EventType.SDL_EVENT_FINGER_DOWN or SDL_EventType.SDL_EVENT_FINGER_MOTION or SDL_EventType.SDL_EVENT_FINGER_UP or SDL_EventType.SDL_EVENT_FINGER_CANCELED)) return;
+        if (TouchControls && _menu.IsOpen)
+        {
+            if (_controls.Waiting) return;
+            _menuTouch.Handle(e);
+            if (!_menu.IsOpen) Resume();
+            return;
+        }
         ulong finger = (ulong)e.tfinger.fingerID;
         int width, height;
         SDL_GetWindowSizeInPixels(_window, &width, &height);
         float x = e.tfinger.x * width, y = e.tfinger.y * height; // SDL gives fractions of the window
+        if (_touchPad is not null && !_controls.Waiting)
+        {
+            bool menu = false, used = e.Type switch
+            {
+                SDL_EventType.SDL_EVENT_FINGER_DOWN => _touchPad.Visible && TouchOpacity > 0 && _touchPad.Down(finger, x, y, out menu),
+                SDL_EventType.SDL_EVENT_FINGER_MOTION => _touchPad.Move(finger, x, y),
+                _ => _touchPad.Up(finger),
+            };
+            if (e.Type == SDL_EventType.SDL_EVENT_FINGER_DOWN) _touchPad.Visible = true; // a controller had taken over
+            if (menu) Pause();
+            if (used) return;
+        }
         switch (e.Type)
         {
             case SDL_EventType.SDL_EVENT_FINGER_DOWN: if (!_menu.IsOpen && !_controls.Waiting) _touch.Down(finger, x, y); break;
             case SDL_EventType.SDL_EVENT_FINGER_MOTION: _touch.Move(finger, x, y); break;
             default: _touch.Up(finger); break;
         }
+    }
+
+    /// <summary>Android's Back button or gesture.</summary>
+    private void GoBack()
+    {
+        if (!_menu.IsOpen) { Pause(); return; }
+        _menu.Handle(MenuCommand.Back);
+        if (!_menu.IsOpen) Resume();
+    }
+
+    private int TouchOpacity => _settings.TouchButtons;
+
+    /// <summary>The graphics card lost everything it held, so all of it is made again.</summary>
+    private void ForgetPictures()
+    {
+        if (_picture != null) SDL_DestroyTexture(_picture);
+        if (_overlayTexture != null) SDL_DestroyTexture(_overlayTexture);
+        _picture = _overlayTexture = null;
+        (_pictureSize, _overlaySize, _shownFrame) = (default, default, ulong.MaxValue);
+        _touchPadView?.Forget();
     }
 
     /// <summary>A mouse stands in for a finger on consoles with a touchscreen, for computers that have none.</summary>
@@ -257,10 +310,12 @@ public sealed unsafe partial class PlayerHost : IDisposable
     {
         var flags = SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WindowFlags.SDL_WINDOW_RESIZABLE;
         if (!_request.Windowed) flags |= SDL_WindowFlags.SDL_WINDOW_FULLSCREEN;
-        _window = SDL_CreateWindow(_game.Title, 1280, 720, flags);
+        var (width, height) = TestScript.WindowSize ?? (1280, 720);
+        _window = SDL_CreateWindow(_game.Title, width, height, flags);
         _renderer = _window == null ? null : SDL_CreateRenderer(_window, (byte*)null);
         if (_renderer == null) throw new EmulationException("The game window could not be opened. " + SDL_GetError());
         _filter = new PictureFilter(_renderer);
+        if (_touchPad is not null) _touchPadView = new TouchPadView(_renderer, _touchPad);
         SDL_SetRenderVSync(_renderer, 1);
         if (!_request.Windowed && !_game.System.HasTouchScreen()) SDL_HideCursor();
         SDL_DisableScreenSaver();
@@ -303,6 +358,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _keyInput.BeginFrame();
         foreach (var pad in _pads.Pads) _padInput.Update(pad.Player, pad.Raw, now);
         if (_script is not null) _padInput.Update(0, _script.Pad, now);
+        if (_touchPad is not null && _pads.Pads.Any(p => p.Raw.Pressed().Any())) { _touchPad.Visible = false; _touchPad.Release(); }
         _keyInput.Update(0, _pads.Keyboard, now);
         if (_padInput.PauseRequested || _keyInput.PauseRequested) { Pause(); return; }
 
@@ -314,6 +370,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
             if (_coop is null) _core.RunFrame(_input);
             else if (!RunTogether()) { _nextFrame = time; break; }
             _touch.FrameDone();
+            _touchPad?.FrameDone();
             var took = Stopwatch.GetElapsedTime(start);
             _spent.Game += took;
             if (Early > 0 && _response.TooSlow(took.TotalSeconds / length, Early))
@@ -385,14 +442,24 @@ public sealed unsafe partial class PlayerHost : IDisposable
         RecordPicture();
         SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
         SDL_RenderClear(_renderer);
+        if (_touchPad is not null)
+        {
+            SDL_Rect safe;
+            float scale = SDL_GetWindowPixelDensity(_window);
+            if (!SDL_GetWindowSafeArea(_window, &safe)) safe = new SDL_Rect { w = (int)(width / scale), h = (int)(height / scale) };
+            _touchPad.Layout(width, height, new Area(safe.x * scale, safe.y * scale, safe.w * scale, safe.h * scale), SDL_GetWindowDisplayScale(_window));
+        }
         if (_picture != null)
         {
-            var area = VideoLayout.Place(video.Width, video.Height, video.Aspect, width, height, _settings.Scale);
+            var room = _touchPad is { Visible: true } && TouchOpacity > 0 ? _touchPad.Picture : new Area(0, 0, width, height);
+            var area = VideoLayout.Place(video.Width, video.Height, video.Aspect, (int)room.Width, (int)room.Height, _settings.Scale);
+            area = area with { X = area.X + room.X, Y = area.Y + room.Y };
             _touch.Picture = area;
             _touch.Curved = Filter == ScreenFilter.CurvedCrt;
             DrawPicture(area);
         }
         DrawRecordLight(height);
+        if (_touchPad is { Visible: true } && !_menu.IsOpen && !_controls.Waiting) _touchPadView!.Draw(TouchOpacity);
         DrawOverlay(width, height);
         long start = Stopwatch.GetTimestamp();
         SDL_RenderPresent(_renderer);
@@ -416,9 +483,9 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private void DrawOverlay(int width, int height)
     {
         string? prompt = _controls.Waiting ? _controls.Prompt : _menu.IsOpen ? null : _coop?.WaitingFor;
-        if (!_menu.IsOpen && prompt is null && _toasts.Count == 0) { _drawn = (-1, 0, 0, null); return; }
+        if (!_menu.IsOpen && prompt is null && _toasts.Count == 0) { _drawn = (-1, 0, 0, null, 0, 0); return; }
         List<PadInput> pressed = _menu.Page?.ShowInputs == true ? [.. AllPads().SelectMany(p => p.Pressed()).Distinct()] : [];
-        var state = (_menu.Version, _toastVersion, pressed.Aggregate(0, HashCode.Combine), prompt);
+        var state = (_menu.Version, _toastVersion, pressed.Aggregate(0, HashCode.Combine), prompt, width, height);
         if (state != _drawn || _overlaySize.Width == 0)
         {
             _overlay.Draw(width, height, _game.Title, _menu.Page, prompt, _controls.Waiting ? "Wait five seconds to cancel" : "The game goes on by itself when they are back", _toasts, pressed);
@@ -460,6 +527,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _http.Dispose();
         if (_audio != null) SDL_DestroyAudioStream(_audio);
         _filter?.Dispose();
+        _touchPadView?.Dispose();
         if (_picture != null) SDL_DestroyTexture(_picture);
         if (_overlayTexture != null) SDL_DestroyTexture(_overlayTexture);
         if (_renderer != null) SDL_DestroyRenderer(_renderer);

@@ -10,7 +10,7 @@ using RichEmu.Library;
 namespace RichEmu.App;
 
 /// <summary>How the shelf is sorted, and the collections a person makes.</summary>
-public sealed partial class LibraryWindow
+public sealed partial class LibraryView
 {
     private static readonly (string Name, GameOrder Order)[] Orders =
     [

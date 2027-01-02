@@ -445,3 +445,27 @@ jobs:
           # A draft left by an interrupted run.
           gh release delete "$tag" --yes 2>/dev/null || true
           gh release create "$tag" "$setup" --target "$GITHUB_SHA" --title "RichEMU ${tag#v}" --generate-notes --latest
+  # The Android app joins the release once it is ready, and never holds up the Windows one.
+  android:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+  release-android:
+    needs: [release, android]
+    if: needs.android.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RichEMU-android-arm64
+      - name: Add the app to the release
+        run: |
+          app=$(ls RichEMU-*.apk)
+          tag=v${app#RichEMU-}; tag=${tag%.apk}
+          gh release upload "$tag" "$app" --clobber

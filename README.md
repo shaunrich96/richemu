@@ -1,5 +1,5 @@
 # RichEMU
-A Windows app for playing your games from these systems:
+An app for Windows and Android for playing your games from these systems:
 
 | System | Runs on |
 |---|---|
@@ -15,6 +15,8 @@ A Windows app for playing your games from these systems:
 | PS Vita | Vita3K |
 | PlayStation 2 | PCSX2 |
 | PlayStation 3 | RPCS3 |
+
+Xbox, PS Vita, PlayStation 2 and PlayStation 3 games play on Windows only. See [Android](#android).
 
 You supply your own games. Some consoles also need files of their own, which **Settings > Set up BIOS files** takes care of. It shows what is missing, adds files you choose (also from a `.zip`), and searches Downloads, Desktop, Documents and your game folders for them.
 
@@ -73,7 +75,19 @@ On Windows, press F9 during a game, or choose **Record video** in the pause menu
 picture and sound. Menus, pop-ups and the time spent paused aren't in them. A small red light in the corner of the screen shows that the game is being recorded.
 Windows' own encoder makes them, on the graphics card where it can. Settings has a smaller size for slower computers.
 
+## Android
+RichEMU runs on phones and tablets with Android 9 or later and a 64-bit ARM processor. It asks for access to all files, because games are often several files in folders of your choosing.
+
+- Buttons appear on the screen during a game, in the layout of its console, and hide while a controller is connected. Touch the picture to use the DS stylus or the NES light gun.
+  The pause menu's **Buttons on the screen** makes them fainter or hides them. The phone's Back gesture opens the pause menu.
+- Dreamcast, GameCube, PSP and Nintendo 64 games need a graphics chip with Vulkan, and GameCube games a fast phone.
+- Playing together works between phones, or between PCs, but not between a phone and a PC, whose engines may calculate slightly differently.
+- Recording video, and finding devices that share no network, are only on Windows.
+
+`src/RichEmu.Android` holds what differs from Windows. Each game still runs in a process of its own. `.github/workflows/android.yml` builds the app and plays our test programs on an emulated phone.
+For a release it needs the signing key, in the repository's Actions secrets `ANDROID_KEYSTORE` (base64) and `ANDROID_KEYSTORE_PASSWORD`; without them it makes test copies that can't be updated.
+
 ## Updates
-Every change on `main` that passes its checks is published as a release with a Windows installer. Installed copies look
+Every change on `main` that passes its checks is published as a release with a Windows installer and an Android app. Installed copies look
 for the newest release on GitHub when the library opens and every six hours after that, download it in the background, and install it the next time the
 library opens. Settings can turn this off.

@@ -1,0 +1,67 @@
+#!/bin/bash
+# Plays our test programs on a connected Android emulator, as a person would. usage: tools/try_android.sh <apk> <folder with games>
+# Pictures of it go to shots/, and small copies into the log between "picture" lines; tools/log_pictures.py takes them out again.
+app=io.github.shaunrich96.richemu files=/data/data/$app/files failed=0
+mkdir -p shots
+fail() { echo "::error::$1"; failed=1; }
+show() { # <name>
+  python3 - "$1" <<'PY'
+import base64, io, sys
+from PIL import Image
+try: image = Image.open(f"shots/{sys.argv[1]}.png").convert("RGB")
+except Exception as e: sys.exit(f"no picture {sys.argv[1]}: {e}")
+image.thumbnail((620, 620)); out = io.BytesIO(); image.save(out, "JPEG", quality=55)
+print("picture", sys.argv[1], base64.b64encode(out.getvalue()).decode())
+PY
+}
+screen() { adb exec-out screencap -p > shots/$1.png; show $1; }
+# Instructions for the app's own test scripts; see LibraryPanels.cs and TestScript.cs.
+prepare() { adb shell am force-stop $app; printf '%s\n' "$@" > checks.env; adb push checks.env $files/checks.env > /dev/null; adb shell "chown \$(stat -c %u:%g $files) $files/checks.env; chmod 600 $files/checks.env; restorecon $files/checks.env"; }
+open() { adb shell am start -W -n $app/.MainActivity "$@" | grep -E "TotalTime|Error"; }
+problems() { adb logcat -d -v brief | grep -E "AndroidRuntime|DOTNET|mono-rt|monodroid|F/DEBUG|F/libc|E/RichEMU|F/mono|SDL/|E/SDL" | tail -${1:-60}; adb logcat -c; }
+
+adb root > /dev/null; adb wait-for-device; sleep 2
+adb install -g "$1" || exit 1
+adb push "$2" /sdcard/Roms > /dev/null
+adb shell settings put system accelerometer_rotation 0
+adb shell appops set $app MANAGE_EXTERNAL_STORAGE deny
+
+echo "== the first start, without permission to see files"
+adb logcat -c; open; sleep 12; screen 01-first
+adb shell pidof $app > /dev/null || { fail "the library did not stay open"; problems 150; exit 1; }
+problems 15
+
+echo "== adding games"
+adb shell appops set $app MANAGE_EXTERNAL_STORAGE allow
+prepare "RICHEMU_APP_SCRIPT=3000:folder /sdcard/Roms; 15000:words $files/words.txt"
+open; sleep 22; screen 02-library
+adb pull $files/words.txt . > /dev/null && grep -q "Gba" words.txt || { fail "the games were not found"; problems 100; }
+
+echo "== playing each console"
+for game in Nes Snes Genesis GameBoy Gba Ds Ps1 N64 Psp Dreamcast GameCube "RICHEMU TEST"; do
+  name=${game/RICHEMU TEST/Saturn}
+  adb shell rm -f $files/report.txt $files/shot.png
+  prepare "RICHEMU_APP_SCRIPT=2500:play $game" "RICHEMU_TEST_REPORT=$files/report.txt" "RICHEMU_TEST_SCRIPT=5000:expect game; 5200:shot $files/shot.png; 9000:expect game; 9100:quit"
+  adb logcat -c; open > /dev/null
+  for i in $(seq 40); do sleep 1; adb shell test -s $files/report.txt && break; [ $i = 9 ] && [ $name = Gba ] && screen play-screen; done
+  report=$(adb shell cat $files/report.txt 2> /dev/null | tr -d '\r' | tail -1)
+  echo "$name: $report"
+  case "$report" in *"s played"*) ;; *) fail "$name did not play: $report"; problems 80 ;; esac
+  case "$report" in *"Check failed"*) fail "$name: $report" ;; esac
+  adb pull $files/shot.png shots/play-$name.png > /dev/null 2>&1 && show play-$name
+done
+
+echo "== by hand: buttons on the screen, the menu, turning the phone, leaving and coming back"
+prepare "RICHEMU_APP_SCRIPT=2500:play Gba"
+open > /dev/null; sleep 12; screen hand-1-game
+size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); w=${size%x*} h=${size#*x}
+adb shell input swipe $((w * 89 / 100)) $((h * 80 / 100)) $((w * 89 / 100)) $((h * 80 / 100)) 2500 & sleep 1.2; screen hand-2-a; wait
+adb shell input keyevent BACK; sleep 2; screen hand-3-menu
+adb shell input keyevent BACK; sleep 2
+adb shell settings put system user_rotation 1; sleep 4; screen hand-4-turned
+adb shell input keyevent HOME; sleep 3
+adb shell pidof $app:game > /dev/null || fail "the game did not survive going to the home screen"
+adb shell am start -n $app/.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null; sleep 4; screen hand-5-back
+adb shell settings put system user_rotation 0; sleep 3
+problems 40
+exit $failed

@@ -20,6 +20,9 @@ public sealed class TestScript
     /// <summary>"900:expect menu" or "900:expect game": what should be on screen at that moment.</summary>
     public string? Expected { get; private set; }
     private TimeSpan _last;
+
+    /// <summary>RICHEMU_TEST_SIZE, such as "411x850", shows on a computer how things look on a phone.</summary>
+    public static (int Width, int Height)? WindowSize { get; } = Environment.GetEnvironmentVariable("RICHEMU_TEST_SIZE")?.Split('x') is [var w, var h] ? (int.Parse(w), int.Parse(h)) : null;
     public TimeSpan LongestGap { get; private set; }
     public int Updates { get; private set; }
 

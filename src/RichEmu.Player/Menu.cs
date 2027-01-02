@@ -27,6 +27,8 @@ public sealed class MenuPage(string title, IReadOnlyList<MenuItem> items)
     public IReadOnlyList<MenuItem> Items { get; } = items;
     public int Selected { get; set; } = Math.Max(0, items.ToList().FindIndex(i => i.Enabled));
     public bool ShowInputs { get; init; }
+    /// <summary>The topmost item on screen while a finger scrolls; otherwise the page follows the selection.</summary>
+    public int? First { get; set; }
 }
 
 /// <summary>A stack of pages driven only by directions, accept and back.</summary>
@@ -49,6 +51,7 @@ public sealed class Menu
         if (!_pages.TryPop(out var top)) return;
         var page = top.Rebuild();
         page.Selected = Math.Clamp(top.Page.Selected, 0, Math.Max(0, page.Items.Count - 1));
+        page.First = top.Page.First;
         _pages.Push((page, top.Rebuild));
     }
 
@@ -72,8 +75,22 @@ public sealed class Menu
         }
     }
 
+    /// <summary>A finger chose an item. Side is -1 on the left arrow of a setting, otherwise 1.</summary>
+    public void Tap(int index, int side)
+    {
+        if (Page is not { } page || index >= page.Items.Count || !page.Items[index].Enabled) return;
+        page.First ??= 0;
+        page.Selected = index;
+        Version++;
+        var item = page.Items[index];
+        if (item.Select is not null) item.Select(); else item.Adjust?.Invoke(side);
+    }
+
+    public void Scroll(int first) { if (Page is not { } page || page.First == first) return; page.First = first; Version++; }
+
     private static void Move(MenuPage page, int step)
     {
+        page.First = null;
         for (int i = 1; i <= page.Items.Count; i++)
         {
             int next = ((page.Selected + step * i) % page.Items.Count + page.Items.Count) % page.Items.Count;
