@@ -35,6 +35,8 @@ public sealed unsafe partial class PlayerHost
     {
         _unplugged = null;
         _menu.Close();
+        _padInput.Resume();
+        _keyInput.Resume();
         ResumeTiming();
     }
 

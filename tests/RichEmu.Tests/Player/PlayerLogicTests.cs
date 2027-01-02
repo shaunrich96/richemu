@@ -44,6 +44,19 @@ public class PlayerLogicTests
     }
 
     [Fact]
+    public void Back_and_Start_together_go_back_like_escape()
+    {
+        var nav = new MenuNavigator();
+        _pad.Set(PadButton.Back, true); _pad.Set(PadButton.Start, true);
+        Assert.Empty(Step(nav)); // still held from opening the menu
+        _pad.Set(PadButton.Back, false);
+        Assert.Empty(Step(nav));
+        _pad.Set(PadButton.Back, true);
+        Assert.Equal([MenuCommand.Back], Step(nav));
+        Assert.Empty(Step(nav, 2));
+    }
+
+    [Fact]
     public void Holding_a_direction_repeats()
     {
         var nav = new MenuNavigator();

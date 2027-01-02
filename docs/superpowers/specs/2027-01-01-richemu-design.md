@@ -81,14 +81,14 @@ Works on plug-in through SDL3; hot-plugging mid-game pauses and resumes. Up to 4
 | Right stick | - | - | - | C buttons | - |
 | View / Menu | Select / Start | Select / Start | Mode / Start | - / Start | Select / Start |
 
-Pause is **View + Menu held for 0.5 s**, or the Guide button where Windows passes it through.
+Pause is **View + Menu pressed together**, or the Guide button where Windows passes it through.
 
 Remapping:
 - Choose a control, press the new button. Any button, trigger or stick direction can go to any control; one control can have several bindings.
 - If the button is already used, offer Swap, Use for both, or Cancel.
 - Three layers, most specific wins: this game, this system, default. Saved per controller model and per player.
 - Dead zone and sensitivity per stick, trigger threshold, invert axis, rumble strength, turbo per button.
-- Keyboard mapping uses the same screen. Pause hotkey is remappable but can't be left empty.
+- Keyboard mapping uses the same screen. Pause hotkey is remappable but can't be left empty. Another combination of buttons must be held for 0.5 s.
 - Live test view shows every input as it is pressed. Reset one control, one system, or everything.
 - Reachable from the library and from the pause menu; changes apply at once.
 - L4/R4 reportedly only copy other buttons inside the controller. If SDL does report them, they become bindable like any other.

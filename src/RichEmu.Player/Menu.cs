@@ -111,7 +111,9 @@ public sealed class MenuNavigator
 
     public IEnumerable<MenuCommand> Update(IReadOnlyList<RawPad> pads, TimeSpan now)
     {
-        bool Down(int i) => Bindings[i].Inputs.Any(input => pads.Any(p => p.Amount(input) >= 0.6f));
+        // Back and Start together open the menu in a game, so they also go back in it, as Escape does.
+        bool Down(int i) => Bindings[i].Inputs.Any(input => pads.Any(p => p.Amount(input) >= 0.6f))
+            || Bindings[i].Command == MenuCommand.Back && pads.Any(p => p[PadButton.Back] && p[PadButton.Start]);
         if (_waitForRelease)
         {
             if (Enumerable.Range(0, Bindings.Length).Any(Down)) yield break;
