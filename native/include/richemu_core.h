@@ -83,6 +83,12 @@ RICH_API size_t rich_get_state(uint8_t* data, size_t capacity);
 RICH_API size_t rich_get_save(uint8_t* data, size_t capacity);
 RICH_API int rich_set_state(const uint8_t* data, size_t size);
 
+/* Only in engines that can change discs while a game runs (PlayStation).
+   rich_disc_count: how many discs the file that is in the console holds.
+   rich_insert_disc: inside says which of them, from 0; lid lets the game see the lid open for a moment. On failure the old disc stays. */
+RICH_API int rich_disc_count(void);
+RICH_API int rich_insert_disc(const char* path, int inside, int lid);
+
 /* RetroAchievements addressing. Returns bytes read. */
 RICH_API uint32_t rich_read_memory(uint32_t address, uint8_t* data, uint32_t size);
 

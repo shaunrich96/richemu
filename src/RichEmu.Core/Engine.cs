@@ -6,6 +6,9 @@ public static class Systems
 {
     public static bool HasTouchScreen(this SystemId system) => system is SystemId.Ds or SystemId.Vita;
 
+    /// <summary>Consoles that were connected to a television, unlike handhelds with a screen of their own.</summary>
+    public static bool UsedTelevision(this SystemId system) => system is not (SystemId.Psp or SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds or SystemId.Vita);
+
     /// <summary>Whether RichEMU can store a running game. The PS Vita's and PlayStation 3's engines can't; their games only save by themselves.</summary>
     public static bool HasStates(this SystemId system) => system is not (SystemId.Vita or SystemId.Ps3);
 
@@ -83,4 +86,10 @@ public interface IEmulatorCore : IDisposable
     /// <summary>Reads using RetroAchievements addresses. Returns the number of bytes read.</summary>
     int ReadMemory(uint address, Span<byte> destination);
     void Reset();
+    /// <summary>How many discs the game's file holds; some files hold all discs of a game.</summary>
+    int DiscsInside => 1;
+    /// <summary>Puts another disc in the console. The old one stays if this fails.</summary>
+    /// <param name="inside">Which disc of a file that holds several, from 0.</param>
+    /// <param name="openLid">Lets the game see the lid open and close, as when a person changes the disc.</param>
+    void InsertDisc(string path, int inside, bool openLid) => throw new EmulationException("This console's discs can't be changed.");
 }

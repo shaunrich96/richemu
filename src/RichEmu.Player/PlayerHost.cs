@@ -12,7 +12,7 @@ using static SDL.SDL3;
 
 namespace RichEmu.Player;
 
-public sealed record PlayRequest(Game Game, AppPaths Paths, string Version, bool Windowed = false, string? AchievementsHost = null, CoopStart? Coop = null);
+public sealed record PlayRequest(Game Game, AppPaths Paths, string Version, bool Windowed = false, string? AchievementsHost = null, CoopStart? Coop = null, (string Title, string Text)? Notice = null);
 
 /// <summary>Runs one game in its own fullscreen window until the player quits.</summary>
 public sealed unsafe partial class PlayerHost : IDisposable
@@ -25,6 +25,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private readonly NativeCore _core;
     private readonly SaveStore _saves;
     private readonly AutoSaver _autoSaver;
+    private readonly DiscTray _tray;
     private readonly MappingStore _mappings;
     private readonly PadManager _pads = new();
     private readonly RawPad[] _lastRaw = [new(), new(), new(), new()];
@@ -41,6 +42,8 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private AchievementService? _achievements;
     private string? _achievementsProblem;
+    private readonly GameSettingsStore _ownSettings;
+    /// <summary>What counts for this game: the general settings, with the game's own choices in place of them.</summary>
     private AppSettings _settings;
     private DiscordPresence? _discord;
     private readonly CoopSession? _coop;
@@ -50,6 +53,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private SDL_Window* _window;
     private SDL_Renderer* _renderer;
     private SDL_Texture* _picture, _overlayTexture;
+    private PictureFilter? _filter;
     private SDL_AudioStream* _audio;
     private (int Width, int Height) _pictureSize, _overlaySize;
     private ulong _shownFrame = ulong.MaxValue;
@@ -61,10 +65,11 @@ public sealed unsafe partial class PlayerHost : IDisposable
     private (int Menu, int Toasts, int Pressed, string? Prompt) _drawn = (-1, 0, 0, null);
     private double _playedSeconds;
 
-    private PlayerHost(PlayRequest request, string gamePath)
+    private PlayerHost(PlayRequest request, IReadOnlyList<Disc> discs, string gamePath)
     {
         (_request, _game) = (request, request.Game);
-        _settings = AppSettings.Load(request.Paths.Settings);
+        _ownSettings = new GameSettingsStore(request.Paths.GameSettings);
+        _settings = AppSettings.Load(request.Paths.Settings).For(_game.System, _ownSettings.Load(_game.Id));
         // Consoles that are set up differently would not stay in step.
         var options = request.Coop?.Options ?? new CoopOptions(_settings.N64Scale, _settings.SnesAccurate, _settings.GenesisSixButtons);
         _saves = new SaveStore(request.Paths.Saves);
@@ -90,12 +95,19 @@ public sealed unsafe partial class PlayerHost : IDisposable
         core.SetOption("genesis_pad", options.GenesisSixButtons ? "6" : "3");
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
         bool visiting = request.Coop is { IsHost: false }; // in someone else's game, whose progress is theirs
-        byte[] save = visiting ? [] : _saves.Read(_game.Id);
+        // All discs of a game share a memory card, as they would in a console.
+        string[] discIds = [.. discs.Select(d => d.GameId).Distinct()];
+        var apart = discIds.Length > 1 ? _saves.JoinCards(discIds) : [];
+        string card = discIds.Length > 0 ? _saves.CardOwner(discIds) : _game.Id;
+        byte[] save = visiting ? [] : _saves.Read(card);
         _gamePath = gamePath;
         string file = RomIdentifier.ForEngine(gamePath, _game.System, _game.Id, request.Paths.Cache);
         core.Load(file, new CorePaths(CoreFactory.ResourceFolder, _game.System == SystemId.Psp ? request.Paths.PspMemoryStick : request.Paths.EngineFiles, request.Paths.Bios), save);
         _core = core;
-        _autoSaver = new AutoSaver(visiting ? () => [] : _core.GetSave, data => _saves.Write(_game.Id, data), visiting ? [] : save.Length > 0 ? save : _core.GetSave());
+        _tray = new DiscTray(core, discs, _game.Path, ReadyDisc);
+        foreach (string id in apart)
+            Show($"Saves of disc {discs.First(d => d.GameId == id).Number} were not added", "The memory card that the discs share has no room for them. Delete saves you don't need, and they are added the next time you play.", null);
+        _autoSaver = new AutoSaver(visiting ? () => [] : _core.GetSave, data => _saves.Write(card, data), visiting ? [] : save.Length > 0 ? save : _core.GetSave());
         if (request.Coop is null) { ApplyResponse(); return; }
         try { _coop = new CoopSession(request.Coop, new CoopLink(request.Coop), _core); }
         catch { _core.Dispose(); throw; }
@@ -106,8 +118,12 @@ public sealed unsafe partial class PlayerHost : IDisposable
     public static string? Run(PlayRequest request)
     {
         if (!File.Exists(request.Game.Path)) return $"\"{request.Game.Title}\" is no longer at {request.Game.Path}.";
+        var discs = request.Game.System == SystemId.Ps1 ? FindDiscs(request) : [];
+        string card = request.Game.Id;
+        try { if (discs.Count > 0) card = new SaveStore(request.Paths.Saves).CardOwner([.. discs.Select(d => d.GameId)]); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"The saves of {request.Game.Title} could not be read. {e.Message}"; }
         // Two copies of one game would overwrite each other's saves. Someone visiting another player's game saves nothing.
-        using var only = new Mutex(false, "RichEMU-" + request.Game.Id + (request.Coop is { IsHost: false } ? "-" + Environment.ProcessId : ""));
+        using var only = new Mutex(false, "RichEMU-" + card + (request.Coop is { IsHost: false } ? "-" + Environment.ProcessId : ""));
         try { if (!only.WaitOne(0)) return $"{request.Game.Title} is already running."; }
         catch (AbandonedMutexException) { } // the last run ended badly; the game is ours now
         var context = SynchronizationContext.Current;
@@ -115,7 +131,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
             return "The display could not be opened. " + SDL_GetError();
         try
         {
-            using var host = new PlayerHost(request, Unpack(request));
+            using var host = new PlayerHost(request, discs, Unpack(request, request.Game.Path, request.Game.Id));
             host.Loop();
             return null;
         }
@@ -123,6 +139,14 @@ public sealed unsafe partial class PlayerHost : IDisposable
         catch (EmulationException e) { return e.Message; }
         catch (Exception e) { return $"{request.Game.Title} had to close because of an unexpected problem. {e.Message}"; }
         finally { SynchronizationContext.SetSynchronizationContext(context); SDL_Quit(); only.ReleaseMutex(); }
+    }
+
+    private static IReadOnlyList<Disc> FindDiscs(PlayRequest request)
+    {
+        IReadOnlyList<Game> library = [];
+        try { using var db = new LibraryDb(request.Paths.Library); library = db.Games(); }
+        catch (Exception) { } // discs beside this one are found without it
+        return DiscSet.Find(request.Game.Path, request.Game.Id, library);
     }
 
     public static void ShowError(string title, string message) => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_ERROR, title, message, null);
@@ -135,6 +159,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         if (_coop is { IsHost: false }) _achievementsProblem = "Trophies are only earned in games you host yourself.";
         else StartAchievements();
         if (_settings.ShowOnDiscord && DiscordPresence.Available) _discord = new DiscordPresence(DiscordPresence.ApplicationId, _game.Title, ControlNames.Of(_game.System), FindBoxArt);
+        if (_request.Notice is { } notice) Show(notice.Title, notice.Text, null);
         while (!_quit)
         {
             var now = _clock.Elapsed;
@@ -144,6 +169,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
                 if (e.Type is SDL_EventType.SDL_EVENT_QUIT or SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED) RequestQuit();
                 // Alt+Tab and the like: don't let a game run on while the player is elsewhere.
                 if (e.Type == SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST && !_menu.IsOpen && _script is null) Pause();
+                if (e.Type is SDL_EventType.SDL_EVENT_RENDER_TARGETS_RESET or SDL_EventType.SDL_EVENT_RENDER_DEVICE_RESET) _filter?.Dispose();
                 _pads.Handle(e);
                 HandleTouch(e);
                 HandleRecordKey(e);
@@ -233,6 +259,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _window = SDL_CreateWindow(_game.Title, 1280, 720, flags);
         _renderer = _window == null ? null : SDL_CreateRenderer(_window, (byte*)null);
         if (_renderer == null) throw new EmulationException("The game window could not be opened. " + SDL_GetError());
+        _filter = new PictureFilter(_renderer);
         SDL_SetRenderVSync(_renderer, 1);
         if (!_request.Windowed && !_game.System.HasTouchScreen()) SDL_HideCursor();
         SDL_DisableScreenSaver();
@@ -351,7 +378,6 @@ public sealed unsafe partial class PlayerHost : IDisposable
                 _picture = SDL_CreateTexture(_renderer, SDL_PixelFormat.SDL_PIXELFORMAT_ARGB8888, SDL_TextureAccess.SDL_TEXTUREACCESS_STREAMING, video.Width, video.Height);
                 _pictureSize = (video.Width, video.Height);
             }
-            SDL_SetTextureScaleMode(_picture, _settings.Smooth ? SDL_ScaleMode.SDL_SCALEMODE_LINEAR : SDL_ScaleMode.SDL_SCALEMODE_PIXELART);
             fixed (uint* pixels = video.Pixels) SDL_UpdateTexture(_picture, null, (nint)pixels, video.Width * 4);
             _shownFrame = video.Number;
         }
@@ -362,6 +388,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         {
             var area = VideoLayout.Place(video.Width, video.Height, video.Aspect, width, height, _settings.Scale);
             _touch.Picture = area;
+            _touch.Curved = Filter == ScreenFilter.CurvedCrt;
             DrawPicture(area);
         }
         DrawRecordLight(height);
@@ -372,9 +399,15 @@ public sealed unsafe partial class PlayerHost : IDisposable
     }
     private int _toastVersion;
 
-    /// <summary>Draws the game's picture on whatever is being drawn to: the window, or a video.</summary>
+    private ScreenFilter Filter => _game.System.UsedTelevision() ? _settings.Filter : ScreenFilter.Off;
+
+    /// <summary>Draws the game's picture, with its filter, on whatever is being drawn to: the window, or a video.</summary>
     private void DrawPicture(Area area)
     {
+        bool smooth = _settings.Smooth || Filter >= ScreenFilter.Crt; // a tube has no hard edges between dots
+        SDL_SetTextureScaleMode(_picture, smooth ? SDL_ScaleMode.SDL_SCALEMODE_LINEAR : SDL_ScaleMode.SDL_SCALEMODE_PIXELART);
+        SDL_SetTextureBlendMode(_picture, SDL_BlendMode.SDL_BLENDMODE_NONE);
+        if (Filter != ScreenFilter.Off && _filter!.Draw(_picture, _pictureSize.Width, _pictureSize.Height, area, Filter)) return;
         var target = new SDL_FRect { x = area.X, y = area.Y, w = area.Width, h = area.Height };
         SDL_RenderTexture(_renderer, _picture, null, &target);
     }
@@ -425,6 +458,7 @@ public sealed unsafe partial class PlayerHost : IDisposable
         _overlay.Dispose();
         _http.Dispose();
         if (_audio != null) SDL_DestroyAudioStream(_audio);
+        _filter?.Dispose();
         if (_picture != null) SDL_DestroyTexture(_picture);
         if (_overlayTexture != null) SDL_DestroyTexture(_overlayTexture);
         if (_renderer != null) SDL_DestroyRenderer(_renderer);

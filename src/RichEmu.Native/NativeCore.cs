@@ -36,6 +36,8 @@ public sealed unsafe class NativeCore : IEmulatorCore
     private readonly delegate* unmanaged<byte*, nuint, nuint> _getState, _getSave;
     private readonly delegate* unmanaged<byte*, nuint, int> _setState;
     private readonly delegate* unmanaged<uint, byte*, uint, uint> _readMemory;
+    private readonly delegate* unmanaged<int> _discCount; // null in engines whose discs can't be changed
+    private readonly delegate* unmanaged<byte*, int, int, int> _insertDisc;
     private bool _loaded;
 
     public NativeCore(SystemId system, string libraryPath)
@@ -71,6 +73,9 @@ public sealed unsafe class NativeCore : IEmulatorCore
         _getSave = (delegate* unmanaged<byte*, nuint, nuint>)Export("rich_get_save");
         _setState = (delegate* unmanaged<byte*, nuint, int>)Export("rich_set_state");
         _readMemory = (delegate* unmanaged<uint, byte*, uint, uint>)Export("rich_read_memory");
+        if (!NativeLibrary.TryGetExport(library, "rich_insert_disc", out nint insert)) return;
+        _insertDisc = (delegate* unmanaged<byte*, int, int, int>)insert;
+        _discCount = (delegate* unmanaged<int>)Export("rich_disc_count");
     }
 
     public SystemId System { get; }
@@ -161,6 +166,15 @@ public sealed unsafe class NativeCore : IEmulatorCore
     {
         RequireLoaded();
         _reset();
+    }
+
+    public int DiscsInside => _discCount == null ? 1 : _discCount();
+
+    public void InsertDisc(string path, int inside, bool openLid)
+    {
+        RequireLoaded();
+        if (_insertDisc == null) throw new EmulationException("This console's discs can't be changed.");
+        fixed (byte* file = Utf8(path)) if (_insertDisc(file, inside, openLid ? 1 : 0) == 0) throw Error();
     }
 
     public void Dispose()

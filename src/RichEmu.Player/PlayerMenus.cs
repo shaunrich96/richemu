@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using RichEmu.Core;
 using RichEmu.Core.Input;
 using RichEmu.Core.Storage;
@@ -59,6 +58,7 @@ public sealed unsafe partial class PlayerHost
         .. _game.System.HasStates() ? (MenuItem[])[
             new("Save state") { Select = () => _menu.Open(() => SlotsPage(saving: true)) },
             new("Load state") { Select = () => _menu.Open(() => SlotsPage(saving: false)) }] : [],
+        .. _tray.CanChange ? (MenuItem[])[new("Change disc") { Value = () => $"Disc {_tray.Current.Number}", Select = () => _menu.Open(DiscsPage) }] : [],
         new("Controls") { Select = () => _menu.Open(_controls.Page) },
         new("Trophies") { Select = () => _menu.Open(TrophiesPage) },
         new("Display and sound") { Select = () => _menu.Open(DisplayPage) },
@@ -66,6 +66,20 @@ public sealed unsafe partial class PlayerHost
         new("Restart game") { Select = () => _menu.Open(() => Menus.Confirm(_menu, "Restart the game?", "Anything since your last save is lost.", "Restart", () => { _core.Reset(); _coop?.Jumped(); _achievements?.Reset(); Resume(); })) },
         new("Quit") { Select = () => { RequestQuit(); } },
     ]);
+
+    private MenuPage DiscsPage() => new("Change disc", [.. _tray.Discs.Select(disc => new MenuItem($"Disc {disc.Number}")
+    {
+        Value = () => disc == _tray.Current ? "In the console" : "",
+        Enabled = disc != _tray.Current,
+        Select = () =>
+        {
+            try { _tray.Insert(disc); }
+            catch (OperationCanceledException) { return; } // the player didn't want to wait for it to unpack
+            catch (EmulationException e) { Show($"Disc {disc.Number} could not be put in", e.Message, null); return; }
+            Show($"Disc {disc.Number} is in the console", "", null);
+            Resume();
+        },
+    })]) { Hint = "Change it when the game asks for another disc" };
 
     private MenuPage SlotsPage(bool saving)
     {
@@ -85,15 +99,9 @@ public sealed unsafe partial class PlayerHost
 
     private void SaveState(int slot)
     {
-        byte[] game;
-        try { game = _core.SaveState(); _coop?.Jumped(); }
+        byte[] file;
+        try { file = _tray.SaveState(_achievements?.SaveProgress() ?? []); _coop?.Jumped(); }
         catch (EmulationException e) { Show("The state could not be saved", e.Message, null); return; }
-        byte[] progress = _achievements?.SaveProgress() ?? [];
-        var file = new byte[8 + game.Length + progress.Length];
-        "RST1"u8.CopyTo(file);
-        BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(4), game.Length);
-        game.CopyTo(file, 8);
-        progress.CopyTo(file, 8 + game.Length);
         var video = _core.Video;
         string title = $"Saved to slot {slot + 1}";
         try { _saves.WriteState(_game.Id, slot, file, Overlay.Png(video.Pixels, video.Width, video.Height, video.Aspect, 320)); }
@@ -105,18 +113,15 @@ public sealed unsafe partial class PlayerHost
 
     private void LoadState(int slot)
     {
-        byte[]? file = _saves.ReadState(_game.Id, slot);
         try
         {
-            if (file is null || file.Length < 8 || !file.AsSpan(0, 4).SequenceEqual("RST1"u8)) throw new EmulationException("This save state is damaged.");
-            int length = BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(4));
-            if (length < 0 || length > file.Length - 8) throw new EmulationException("This save state is damaged.");
-            _core.LoadState(file.AsSpan(8, length));
+            byte[] progress = _tray.LoadState(_saves.ReadState(_game.Id, slot));
             _coop?.Jumped();
-            _achievements?.LoadProgress(file.AsSpan(8 + length));
+            _achievements?.LoadProgress(progress);
             Show($"Loaded slot {slot + 1}", "", null);
             Resume();
         }
+        catch (OperationCanceledException) { } // the state's disc was not unpacked
         catch (EmulationException e) { Show("Could not load this state", e.Message, null); }
     }
 
@@ -135,22 +140,57 @@ public sealed unsafe partial class PlayerHost
 
     private MenuPage DisplayPage()
     {
-        void Change(AppSettings settings) { _settings = settings; if (!settings.Save(_request.Paths.Settings)) Show("Your settings could not be saved", "", null); _shownFrame = ulong.MaxValue; ApplyResponse(); if (_audio != null) SDL_SetAudioStreamGain(_audio, settings.Volume / 100f); }
-        ScaleMode[] modes = Enum.GetValues<ScaleMode>();
+        var own = _ownSettings.Load(_game.Id);
+        void Apply(bool saved)
+        {
+            if (!saved) Show("Your settings could not be saved", "", null);
+            _settings = AppSettings.Load(_request.Paths.Settings).For(_game.System, _ownSettings.Load(_game.Id));
+            _shownFrame = ulong.MaxValue;
+            ApplyResponse();
+            if (_audio != null) SDL_SetAudioStreamGain(_audio, _settings.Volume / 100f);
+            _menu.Refresh();
+        }
+        void ChangeAll(Func<AppSettings, AppSettings> change) => Apply(change(AppSettings.Load(_request.Paths.Settings)).Save(_request.Paths.Settings));
+        void ChangeOwn(Func<GameSettings, GameSettings> change) => Apply(_ownSettings.Change(_game.Id, change));
+        void Scale(ScaleMode v) { if (own.HasPicture) ChangeOwn(s => s with { Scale = v }); else ChangeAll(s => s with { Scale = v }); }
+        void Smooth(bool v) { if (own.HasPicture) ChangeOwn(s => s with { Smooth = v }); else ChangeAll(s => s with { Smooth = v }); }
+        void Filter(ScreenFilter v) { if (own.HasPicture) ChangeOwn(s => s with { Filter = v }); else ChangeAll(s => s with { Filter = v }); }
+        static T Next<T>(T now, int step) where T : struct, Enum { var all = Enum.GetValues<T>(); return all[(Array.IndexOf(all, now) + step + all.Length) % all.Length]; }
+
+        bool television = _game.System.UsedTelevision();
         return new("Display and sound",
         [
+            new("Picture settings for")
+            {
+                Value = () => own.HasPicture ? "This game only" : "All games",
+                Adjust = _ =>
+                {
+                    if (own.HasPicture) { _setAside = own; ChangeOwn(s => s.WithPicture(new())); }
+                    // Starts from what was last chosen for this game, or else from what is on screen now.
+                    else ChangeOwn(s => s.WithPicture(_setAside ?? new() { Scale = _settings.Scale, Smooth = _settings.Smooth, Filter = television ? _settings.Filter : null }));
+                },
+            },
             new("Picture size")
             {
                 Value = () => _settings.Scale switch { ScaleMode.Fit => "Fit the screen", ScaleMode.WholePixels => "Whole pixels", _ => "Stretch" },
-                Adjust = d => Change(_settings with { Scale = modes[((int)_settings.Scale + d + modes.Length) % modes.Length] }),
+                Adjust = d => Scale(Next(_settings.Scale, d)),
             },
-            new("Look") { Value = () => _settings.Smooth ? "Smooth" : "Sharp", Adjust = _ => Change(_settings with { Smooth = !_settings.Smooth }) },
-            new("Volume") { Value = () => $"{_settings.Volume}%", Adjust = d => Change(_settings with { Volume = Math.Clamp(_settings.Volume + d * 5, 0, 100) }) },
+            .. television ? (MenuItem[])[new("TV filter")
+            {
+                Value = () => _settings.Filter switch { ScreenFilter.Scanlines => "Scanlines", ScreenFilter.Crt => "CRT television", ScreenFilter.CurvedCrt => "Curved CRT television", _ => "Off" },
+                Adjust = d => Filter(Next(_settings.Filter, d)),
+            }] : [],
+            // A CRT has a softness of its own, so there this makes no difference.
+            new("Look") { Enabled = !television || _settings.Filter < ScreenFilter.Crt, Value = () => _settings.Smooth ? "Smooth" : "Sharp", Adjust = _ => Smooth(!_settings.Smooth) },
+            new("Volume") { Value = () => $"{_settings.Volume}%", Adjust = d => ChangeAll(s => s with { Volume = Math.Clamp(s.Volume + d * 5, 0, 100) }) },
             .. _game.System.CanRespondFaster() && _coop is null ? (MenuItem[])[new("Button response")
             {
                 Value = () => _settings.RunAhead switch { <= 0 => "Same as the console", 1 => "Faster", _ => "Fastest" },
-                Adjust = d => { _response.Restart(); Change(_settings with { RunAhead = Math.Clamp(_settings.RunAhead + d, 0, ResponseLimit.Most) }); },
+                Adjust = d => { _response.Restart(); ChangeAll(s => s with { RunAhead = Math.Clamp(s.RunAhead + d, 0, ResponseLimit.Most) }); },
             }] : [],
         ]) { Hint = "Left and right to change     B Back" };
     }
+
+    /// <summary>This game's own picture settings, kept while the player tries the general ones.</summary>
+    private GameSettings? _setAside;
 }
