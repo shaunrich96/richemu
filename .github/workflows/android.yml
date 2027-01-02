@@ -9,7 +9,7 @@ on:
         value: ${{ jobs.app.outputs.signed }}
   workflow_dispatch:
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.ref }}-${{ github.sha }}  # a run on the emulated phone is worth finishing after another push
   cancel-in-progress: true
 permissions:
   contents: read
@@ -144,6 +144,7 @@ jobs:
         if: matrix.rid == 'android-arm64'
         run: |
           mkdir check; cp -r build/native/android-arm64/. check/
+          tools/android_stand_ins.sh check
           for library in check/librichemu_*.so; do name=$(basename $library .so | sed 's/librichemu_//'); [ $name = achievements ] && continue
             $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang -O1 native/smoke.c $library -Wl,--allow-shlib-undefined -o check/smoke_$name; done
       - uses: actions/upload-artifact@v4

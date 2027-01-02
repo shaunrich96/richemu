@@ -6,8 +6,8 @@ export LD_LIBRARY_PATH=/check:$PREFIX/lib HOME=/data/data/com.termux/files/home
 failed=0
 play() { # <engine> <number of the system> <game>
   echo "== $3"; export RICH_DATA=$HOME/$1; mkdir -p $RICH_DATA
-  timeout 90 /check/smoke_$1 $2 /roms/$3 /check/resources 120 > out.txt 2>&1; code=$?; tail -5 out.txt
-  [ $code = 0 ] || { echo "::error::$3 failed on ARM ($code): $(tail -1 out.txt)"; failed=1; }
+  timeout 90 /check/smoke_$1 $2 /roms/$3 /check/resources 120 > out.txt 2>&1; code=$?; if [ $code = 0 ]; then tail -4 out.txt; else tail -40 out.txt; fi
+  [ $code = 0 ] && grep -q "^frame 119: picture [1-9][0-9]" out.txt || { echo "::error::$3 failed on ARM ($code): $(tail -1 out.txt)"; failed=1; }
 }
 cd $HOME
 IN

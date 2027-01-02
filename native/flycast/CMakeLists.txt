@@ -29,3 +29,7 @@ else()
   target_link_options(${engine} PRIVATE -Wl,-Bsymbolic -Wl,--exclude-libs,ALL)
 endif()
 add_custom_target(richemu_flycast DEPENDS ${engine})
+if(ANDROID)
+  # For ASharedMemory_create, which Flycast only uses if it is there, and can't do without.
+  target_link_options(${engine} PRIVATE -Wl,--no-as-needed -landroid -Wl,--as-needed)
+endif()
