@@ -16,7 +16,15 @@ A Windows app for playing your games from these systems:
 | PlayStation 2 | PCSX2 |
 | PlayStation 3 | RPCS3 |
 
-You supply your own games. The Xbox also needs two files from the console itself, its boot ROM and its BIOS, in a folder named `xbox` inside the BIOS folder that Settings opens. PS Vita and PlayStation 3 games need the console's system software, which RichEMU downloads from Sony's own server when you first start such a game; your own `PSVUPDAT.PUP` or `PS3UPDAT.PUP` can also be added in Settings. PlayStation 2 games need the BIOS of a real PlayStation 2 in that folder. No other console needs a BIOS file; a real one can be put in the BIOS folder for games that don't work well without it. PS Vita games have to be `.vpk` or `.zip` files, and can only be saved inside the game. PlayStation 3 games can be a decrypted `.iso`, an encrypted one with its `.dkey` file next to it, a folder as on the disc, or a `.pkg` with its `.rap` file next to it; they too can only be saved inside the game, and need a fast computer. See `docs/superpowers/specs` for the design.
+You supply your own games. Some consoles also need files of their own, which **Settings > Set up BIOS files** takes care of. It shows what is missing, adds files you choose (also from a `.zip`), and searches Downloads, Desktop, Documents and your game folders for them.
+
+- PlayStation 3 and PS Vita: the console's system software, which RichEMU downloads from Sony's own server. Your own `PS3UPDAT.PUP` or `PSVUPDAT.PUP` works too.
+- PlayStation 2: a BIOS. RichEMU can download [OpenPS2BIOS](https://github.com/TamaribaEmu/OpenPS2BIOS), a free replacement (MIT license) that runs many games but not all. The BIOS of your own PlayStation 2 is used instead once you add it.
+- Xbox: the boot ROM and the BIOS of your own Xbox. Nobody may offer these for download.
+
+No other console needs a BIOS file; a real PlayStation, Saturn or Dreamcast one can be added for games that don't work well without it. RichEMU never downloads a console maker's BIOS from anyone else.
+
+PS Vita games have to be `.vpk` or `.zip` files, and can only be saved inside the game. PlayStation 3 games can be a decrypted `.iso`, an encrypted one with its `.dkey` file next to it, a folder as on the disc, or a `.pkg` with its `.rap` file next to it; they too can only be saved inside the game, and need a fast computer. See `docs/superpowers/specs` for the design.
 
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses

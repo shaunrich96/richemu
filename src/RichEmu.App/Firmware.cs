@@ -1,14 +1,17 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using RichEmu.Core;
+using RichEmu.Library;
 
 namespace RichEmu.App;
 
 public enum FirmwareResult { Ready, Offline, Failed }
 
 /// <summary>
-/// Fetches the system software of the PlayStation 3 and PS Vita from Sony's own server, where Sony offers it to everyone.
-/// It is Sony's and can't be part of RichEMU, so each computer gets its own copy from Sony.
+/// Fetches the console files that may be downloaded: the system software of the PlayStation 3 and PS Vita from Sony's own server,
+/// where Sony offers it to everyone, and OpenPS2BIOS, a free replacement for the PlayStation 2's BIOS, from its makers' releases.
+/// The real BIOS of a PlayStation 2 or an Xbox is offered by nobody who may, so those only come from the person.
 /// </summary>
 public sealed partial class Firmware(string folder, HttpMessageHandler? handler = null) : IDisposable
 {
@@ -33,15 +36,19 @@ public sealed partial class Firmware(string folder, HttpMessageHandler? handler 
     /// <summary>The fonts of the PS Vita, which only some games use. Sony has them on the same server, without a page of their own.</summary>
     private static readonly Source Fonts = new("PSP2UPDAT.PUP", 1, "", "http://dus01.psp2.update.playstation.net/update/psp2/image/2022_0209/sd_59dcf059d3328fb67be7e51f8aa33418/PSP2UPDAT.PUP");
 
-    /// <summary>Sony's page about the file, for people who want to read it or its terms.</summary>
-    public static string? Page(SystemId system) => For(system)?.Page;
+    private const string OpenPs2Releases = "https://api.github.com/repos/TamaribaEmu/OpenPS2BIOS/releases/latest";
+
+    /// <summary>The page about the file, for people who want to read it or its terms.</summary>
+    public static string? Page(SystemId system) => system == SystemId.Ps2 ? "https://github.com/TamaribaEmu/OpenPS2BIOS" : For(system)?.Page;
+
+    public static bool CanDownload(SystemId system) => system is SystemId.Ps2 or SystemId.Ps3 or SystemId.Vita;
 
     // The link names the file's MD5, and comes from Sony's page over a secure connection. That makes up for the file itself coming over a plain one.
     [GeneratedRegex(@"https?://[a-z0-9.]+\.update\.playstation\.net/[\w/]+[_/]([0-9a-f]{32})/(\w+\.PUP)")]
     private static partial Regex Link();
 
-    /// <summary>Whether a game for this console can't start before the firmware is there.</summary>
-    public bool Needed(SystemId system) => For(system) is { } source && !Has(source);
+    /// <summary>Whether a game for this console can't start before its files are there.</summary>
+    public bool Needed(SystemId system) => For(system) is { } source ? !Has(source) : BiosFiles.IsMissing(system, BiosFiles.Installed(folder));
 
     private bool Has(Source source)
     {
@@ -76,28 +83,53 @@ public sealed partial class Firmware(string folder, HttpMessageHandler? handler 
         return (source.Known, Link().Match(source.Known).Groups[1].Value);
     }
 
+    /// <summary>The newest OpenPS2BIOS, with the SHA-256 that GitHub reports for it. Null if the answer isn't understood.</summary>
+    private async Task<(string Address, string Sha256)?> FindOpenPs2Async(CancellationToken cancel)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, OpenPs2Releases);
+        request.Headers.UserAgent.ParseAdd("RichEMU"); // GitHub turns down requests without one
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        patience.CancelAfter(TimeSpan.FromSeconds(30));
+        using var response = await _http.SendAsync(request, patience.Token);
+        response.EnsureSuccessStatusCode();
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(patience.Token));
+            foreach (var asset in json.RootElement.GetProperty("assets").EnumerateArray())
+            {
+                string name = asset.GetProperty("name").GetString() ?? "", digest = asset.GetProperty("digest").GetString() ?? "", address = asset.GetProperty("browser_download_url").GetString() ?? "";
+                if (name.StartsWith("OpenPS2BIOS") && name.EndsWith(".bin") && digest.StartsWith("sha256:") && address.StartsWith("https://github.com/")) return (address, digest[7..].ToLowerInvariant());
+            }
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { }
+        return null;
+    }
+
     /// <summary>Downloads the file into the BIOS folder, where the emulator finds and installs it. Progress runs from 0 to 1.</summary>
     public async Task<FirmwareResult> DownloadAsync(SystemId system, IProgress<double>? progress, CancellationToken cancel)
     {
+        if (system == SystemId.Ps2)
+            return await FetchAsync(BiosFiles.OpenPs2, FindOpenPs2Async, HashAlgorithmName.SHA256, file => BiosFiles.Recognize(file)?.Kind == BiosKind.Ps2, progress, cancel);
         if (For(system) is not { } source) return FirmwareResult.Failed;
-        var result = await FetchAsync(source, progress, cancel);
-        if (result == FirmwareResult.Ready && system == SystemId.Vita) await FetchAsync(Fonts, progress, cancel); // games start without them too
+        Task<FirmwareResult> Sony(Source source) => FetchAsync(source.File, async c => await FindAsync(source, c), HashAlgorithmName.MD5, file => IsFor(file, source), progress, cancel);
+        var result = await Sony(source);
+        if (result == FirmwareResult.Ready && system == SystemId.Vita) await Sony(Fonts); // games start without them too
         return result;
     }
 
-    private async Task<FirmwareResult> FetchAsync(Source source, IProgress<double>? progress, CancellationToken cancel)
+    private async Task<FirmwareResult> FetchAsync(string name, Func<CancellationToken, Task<(string Address, string Sum)?>> find, HashAlgorithmName kind, Func<string, bool> isRight, IProgress<double>? progress, CancellationToken cancel)
     {
-        string part = Path.Combine(folder, source.File + ".part");
+        string part = Path.Combine(folder, name + ".part");
         try
         {
             Directory.CreateDirectory(folder);
-            var (address, md5) = await FindAsync(source, cancel);
+            if (await find(cancel) is not var (address, sum)) return FirmwareResult.Failed;
             using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             patience.CancelAfter(TimeSpan.FromSeconds(30));
             using var response = await _http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, patience.Token);
             response.EnsureSuccessStatusCode();
             long size = response.Content.Headers.ContentLength ?? 0, done = 0;
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+            using var hash = IncrementalHash.CreateHash(kind);
             await using (var file = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 await using var stream = await response.Content.ReadAsStreamAsync(patience.Token);
@@ -113,8 +145,8 @@ public sealed partial class Firmware(string folder, HttpMessageHandler? handler 
                     if (size > 0) progress?.Report(Math.Min(1, (double)done / size));
                 }
             }
-            if (Convert.ToHexStringLower(hash.GetHashAndReset()) != md5 || !IsFor(part, source)) return FirmwareResult.Failed;
-            File.Move(part, Path.Combine(folder, source.File), true);
+            if (Convert.ToHexStringLower(hash.GetHashAndReset()) != sum || !isRight(part)) return FirmwareResult.Failed;
+            File.Move(part, Path.Combine(folder, name), true);
             return FirmwareResult.Ready;
         }
         catch (HttpRequestException) { return FirmwareResult.Offline; }
