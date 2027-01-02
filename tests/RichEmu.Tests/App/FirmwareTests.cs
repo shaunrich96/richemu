@@ -84,9 +84,59 @@ public class FirmwareTests : IDisposable
     public void Other_consoles_and_peoples_own_copies_need_nothing()
     {
         using var firmware = From(null, null);
-        Assert.False(firmware.Needed(SystemId.Ps2));
+        Assert.False(firmware.Needed(SystemId.GameCube));
         Directory.CreateDirectory(Path.Combine(_folder.Path, "ps3"));
         System.IO.File.WriteAllBytes(Path.Combine(_folder.Path, "ps3", "my copy.pup"), Ps3);
         Assert.False(firmware.Needed(SystemId.Ps3));
+    }
+
+    /// <summary>Stands in for GitHub, with one release of OpenPS2BIOS.</summary>
+    private sealed class GitHub(byte[] file, string digest, string name = "OpenPS2BIOS-0.9.bin") : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            Assert.Equal("https", request.RequestUri!.Scheme);
+            if (request.RequestUri.Host != "api.github.com") return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(file) });
+            Assert.NotEmpty(request.Headers.UserAgent);
+            return Task.FromResult(new HttpResponseMessage { Content = new StringContent($$"""
+                {"assets":[{"name":"{{name}}.sha256","digest":"sha256:00","browser_download_url":"https://github.com/x/sum"},
+                {"name":"{{name}}","digest":"sha256:{{digest}}","browser_download_url":"https://github.com/x/{{name}}"}]}
+                """) });
+        }
+    }
+
+    [Fact]
+    public async Task Downloads_the_free_PlayStation_2_bios()
+    {
+        byte[] bios = Library.BiosFilesTests.Ps2("0200XC20270101");
+        using var firmware = new Firmware(_folder.Path, new GitHub(bios, Convert.ToHexString(SHA256.HashData(bios))));
+        Assert.True(firmware.Needed(SystemId.Ps2));
+        Assert.Equal(FirmwareResult.Ready, await firmware.DownloadAsync(SystemId.Ps2, null, default));
+        Assert.False(firmware.Needed(SystemId.Ps2));
+        Assert.True(RichEmu.Library.BiosFiles.Installed(_folder.Path).Single().IsReplacement);
+        Assert.Single(Directory.GetFiles(_folder.Path));
+    }
+
+    [Fact]
+    public async Task Keeps_no_PlayStation_2_file_that_isnt_right()
+    {
+        byte[] bios = Library.BiosFilesTests.Ps2("0200XC20270101"), other = new byte[4 << 20];
+        string Sum(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
+        foreach (var server in new[] { new GitHub(bios, Sum(other)), new GitHub(other, Sum(other)), new GitHub(bios, Sum(bios), "Another.bin") })
+        {
+            using var firmware = new Firmware(_folder.Path, server);
+            Assert.Equal(FirmwareResult.Failed, await firmware.DownloadAsync(SystemId.Ps2, null, default));
+        }
+        Assert.Empty(Directory.GetFiles(_folder.Path));
+    }
+
+    [Fact]
+    public async Task Xbox_files_are_needed_but_never_downloaded()
+    {
+        using var firmware = From(null, null);
+        Assert.True(firmware.Needed(SystemId.Xbox));
+        Assert.False(Firmware.CanDownload(SystemId.Xbox));
+        Assert.Equal(FirmwareResult.Failed, await firmware.DownloadAsync(SystemId.Xbox, null, default));
+        Assert.Empty(_asked);
     }
 }

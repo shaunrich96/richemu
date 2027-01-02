@@ -101,6 +101,19 @@ public sealed class Ps2Tests : IDisposable
     }
 
     [Fact]
+    public void Prefers_a_real_bios_to_the_free_replacement()
+    {
+        // One that does nothing under the replacement's name, next to one that draws.
+        var idle = TestRom.Program("Ps2Bios.bin");
+        idle.AsSpan(0, 0x10000).Clear();
+        Array.Resize(ref idle, 4 << 20);
+        File.WriteAllBytes(Path.Combine(Bios, RichEmu.Library.BiosFiles.OpenPs2), idle);
+        File.Move(Path.Combine(Bios, "any name.bin"), Path.Combine(Bios, "scph.bin"));
+        using var core = Start();
+        Assert.Equal(0xFF0000FF, core.CenterPixel());
+    }
+
+    [Fact]
     public void Says_that_it_needs_a_bios()
     {
         string empty = Directory.CreateDirectory(Path.Combine(_folder.Path, "empty")).FullName;
