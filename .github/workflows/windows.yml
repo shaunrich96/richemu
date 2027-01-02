@@ -24,6 +24,8 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
     steps:
+      # Git for Windows would change line endings in the patches but not in all of the sources that they apply to.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - name: Fetch engine sources
         shell: bash
