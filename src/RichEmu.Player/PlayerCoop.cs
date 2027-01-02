@@ -44,6 +44,7 @@ public sealed partial class PlayerHost
         new("Resume") { Select = Resume },
         new("Controls") { Select = () => _menu.Open(_controls.Page) },
         new("Display and sound") { Select = () => _menu.Open(DisplayPage) },
+        .. RecordItems(),
         new("Leave the game") { Select = () => _quit = true },
     ]) { Hint = "The host can save, load and restart the game     A Select     B Back" };
 }
