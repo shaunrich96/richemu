@@ -293,6 +293,19 @@ jobs:
           unset RICHEMU_TEST_SCRIPT
           RICHEMU_APP_SCRIPT="2000:folder $(cygpath -w "$PWD/roms"); 6000:shot shots/library.png; 6500:quit" timeout 90 "$app"
           ls -la shots; test "$(ls shots | wc -l)" -eq 15
+      - name: Draw a game like an old television
+        shell: bash
+        run: |
+          mkdir filter-shots filter-home
+          python -m pip install --quiet pillow
+          export RICHEMU_HOME="$(cygpath -w "$PWD/filter-home")"
+          for filter in Off CurvedCrt; do
+            echo "{\"Filter\": \"$filter\"}" > filter-home/settings.json
+            RICHEMU_TEST_SCRIPT="2000:expect game; 2100:shot filter-shots/$filter.png; 4000:quit" timeout 60 dist/RichEMU-win-x64/RichEMU.exe --play-file roms/Nes.nes --windowed 2> result.txt
+            echo "::notice::$filter: $(tail -1 result.txt)"
+          done
+          echo "::notice::$(python tools/check_filter.py filter-shots/Off.png filter-shots/CurvedCrt.png)"
+          python tools/check_filter.py filter-shots/Off.png filter-shots/CurvedCrt.png
       - name: Show a game on Discord
         shell: pwsh
         run: ./tests/discord-stand-in.ps1 dist/RichEMU-win-x64/RichEMU.exe roms/Nes.nes
