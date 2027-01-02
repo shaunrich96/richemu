@@ -10,3 +10,27 @@
 	path = third_party/rcheevos
 	url = https://github.com/RetroAchievements/rcheevos
 	shallow = true
+[submodule "third_party/mgba"]
+	path = third_party/mgba
+	url = https://github.com/mgba-emu/mgba
+	shallow = true
+[submodule "third_party/melonDS"]
+	path = third_party/melonDS
+	url = https://github.com/melonDS-emu/melonDS
+	shallow = true
+[submodule "third_party/pcsx_rearmed"]
+	path = third_party/pcsx_rearmed
+	url = https://github.com/notaz/pcsx_rearmed
+	shallow = true
+[submodule "third_party/ymir"]
+	path = third_party/ymir
+	url = https://github.com/StrikerX3/Ymir
+	shallow = true
+[submodule "third_party/flycast"]
+	path = third_party/flycast
+	url = https://github.com/flyinghead/flycast
+	shallow = true
+[submodule "third_party/dolphin"]
+	path = third_party/dolphin
+	url = https://github.com/dolphin-emu/dolphin
+	shallow = true

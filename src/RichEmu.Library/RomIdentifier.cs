@@ -6,7 +6,7 @@ namespace RichEmu.Library;
 
 /// <summary>What a file is, worked out from its contents.</summary>
 /// <param name="Id">Stable across renames and moves.</param>
-/// <param name="Keys">Checksums (or the PSP serial) to look up in the game database.</param>
+/// <param name="Keys">Checksums (or the disc's serial number) to look up in the game database.</param>
 public sealed record RomIdentity(SystemId System, string Id, IReadOnlyList<string> Keys, string? EmbeddedTitle, byte[]? EmbeddedIcon);
 
 public static class RomIdentifier
@@ -17,9 +17,13 @@ public static class RomIdentifier
         [".sfc"] = SystemId.Snes, [".smc"] = SystemId.Snes,
         [".md"] = SystemId.Genesis, [".gen"] = SystemId.Genesis, [".smd"] = SystemId.Genesis, [".bin"] = SystemId.Genesis,
         [".z64"] = SystemId.N64, [".n64"] = SystemId.N64, [".v64"] = SystemId.N64,
+        [".gb"] = SystemId.GameBoy, [".gbc"] = SystemId.GameBoy, [".sgb"] = SystemId.GameBoy, [".gba"] = SystemId.Gba, [".nds"] = SystemId.Ds,
         [".iso"] = SystemId.Psp, [".cso"] = SystemId.Psp, [".pbp"] = SystemId.Psp, [".elf"] = SystemId.Psp,
+        // Disc images say on the inside which console they are for.
+        [".cue"] = SystemId.Ps1, [".chd"] = SystemId.Ps1, [".gdi"] = SystemId.Dreamcast, [".cdi"] = SystemId.Dreamcast,
+        [".gcm"] = SystemId.GameCube, [".rvz"] = SystemId.GameCube, [".gcz"] = SystemId.GameCube, [".wia"] = SystemId.GameCube, [".ciso"] = SystemId.GameCube,
     };
-    private const int LargestCartridge = 128 << 20;
+    private const int LargestCartridge = 512 << 20; // the biggest Nintendo DS card
 
     public static bool MayBeGame(string path) =>
         Extensions.ContainsKey(Path.GetExtension(path)) || Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase);
@@ -29,14 +33,15 @@ public static class RomIdentifier
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         string extension = Path.GetExtension(path);
+        if (DiscIdentifier.MayBeDisc(path, file) && DiscIdentifier.Identify(path, file) is { } disc) return disc;
         if (!extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
-            return Extensions.TryGetValue(extension, out var known) ? Identify(file, known) : null;
+            return Extensions.TryGetValue(extension, out var known) && known.IsCartridge() | known == SystemId.Psp ? Identify(file, known) : null;
         try
         {
             using var zip = new ZipArchive(file, ZipArchiveMode.Read);
             foreach (var entry in zip.Entries)
             {
-                if (!Extensions.TryGetValue(Path.GetExtension(entry.Name), out var system) || system == SystemId.Psp) continue;
+                if (!Extensions.TryGetValue(Path.GetExtension(entry.Name), out var system) || !system.IsCartridge()) continue;
                 if (entry.Length is 0 or > LargestCartridge) continue;
                 using var content = entry.Open();
                 var memory = new MemoryStream((int)entry.Length);
@@ -51,10 +56,10 @@ public static class RomIdentifier
     /// <summary>The cartridge's raw contents, taken out of a zip if needed. Null for discs, which are too big to hold.</summary>
     public static byte[]? ReadCartridge(string path, SystemId system)
     {
-        if (system == SystemId.Psp) return null;
+        if (!system.IsCartridge()) return null;
         if (!Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase)) return Straighten(File.ReadAllBytes(path), system);
         using var zip = ZipFile.OpenRead(path);
-        var entry = zip.Entries.FirstOrDefault(e => Extensions.TryGetValue(Path.GetExtension(e.Name), out var s) && s == system && e.Length <= LargestCartridge);
+        var entry = zip.Entries.FirstOrDefault(e => Extensions.TryGetValue(Path.GetExtension(e.Name), out var s) && SameKind(s, system) && e.Length <= LargestCartridge);
         if (entry is null) return null;
         using var content = entry.Open();
         var memory = new MemoryStream();
@@ -62,14 +67,24 @@ public static class RomIdentifier
         return Straighten(memory.ToArray(), system);
     }
 
+    // Game Boy and Game Boy Color games share their file types; the contents tell them apart.
+    private static bool SameKind(SystemId a, SystemId b) => a == b || a is SystemId.GameBoy && b is SystemId.GameBoyColor;
+
     private static byte[] Straighten(byte[] data, SystemId system) =>
         system == SystemId.Genesis && !IsGenesis(data) && Deinterleave(data) is { } straight && IsGenesis(straight) ? straight : data;
 
     /// <summary>The file to give the engine: usually the game itself, or a straightened copy of an interleaved Genesis dump.</summary>
     public static string ForEngine(string path, SystemId system, string id, string cacheFolder)
     {
-        if (system != SystemId.Genesis || Identify(path) is null) return path;
         bool zipped = Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase);
+        if (zipped && system is SystemId.GameBoy or SystemId.GameBoyColor or SystemId.Gba or SystemId.Ds)
+        {
+            // These engines only read plain files.
+            string plain = Path.Combine(cacheFolder, id + system switch { SystemId.Gba => ".gba", SystemId.Ds => ".nds", _ => ".gb" });
+            if (!File.Exists(plain) && ReadCartridge(path, system) is { } data) Core.Storage.AtomicFile.Write(plain, data);
+            return plain;
+        }
+        if (system != SystemId.Genesis || Identify(path) is null) return path;
         if (!zipped && new FileInfo(path).Length % 16384 != 512) return path;
         if (ReadCartridge(path, system) is not { } straight || !zipped && straight.AsSpan().SequenceEqual(File.ReadAllBytes(path))) return path;
         string copy = Path.Combine(cacheFolder, id + ".md");
@@ -80,7 +95,7 @@ public static class RomIdentifier
     private static RomIdentity? Identify(Stream file, SystemId system)
     {
         if (system == SystemId.Psp) return IdentifyPsp(file);
-        if (file.Length is < 1024 or > LargestCartridge) return null;
+        if (file.Length < 1024 || file.Length > (system == SystemId.Genesis ? 16 << 20 : LargestCartridge)) return null;
         var data = new byte[file.Length];
         file.Position = 0;
         file.ReadExactly(data);
@@ -88,8 +103,15 @@ public static class RomIdentifier
         var content = Normalize(data, system);
         if (content is null) return null;
         string[] keys = [Crc(content), Crc(data)];
+        if (system == SystemId.GameBoy) system = WhichGameBoy(content, keys);
+        if (system == SystemId.Ds) keys = [.. keys, System.Text.Encoding.ASCII.GetString(content, 0x0C, 4)]; // the code printed on the card
         return new RomIdentity(system, MakeId(system, content), [.. keys.Distinct()], null, null);
     }
+
+    /// <summary>Some games run on both. The game lists say which console each was sold for; the header decides for the rest.</summary>
+    private static SystemId WhichGameBoy(byte[] data, string[] keys) =>
+        GameDatabase.Find(SystemId.GameBoy, keys) is not null ? SystemId.GameBoy
+        : GameDatabase.Find(SystemId.GameBoyColor, keys) is not null || (data[0x143] & 0x80) != 0 ? SystemId.GameBoyColor : SystemId.GameBoy;
 
     /// <summary>Removes copier headers and byte swapping, so every dump of a game looks the same. Null if it isn't one.</summary>
     private static byte[]? Normalize(byte[] data, SystemId system)
@@ -112,6 +134,12 @@ public static class RomIdentifier
                 var swapped = new byte[data.Length];
                 for (int i = 0; i < data.Length; i++) swapped[i] = data[i ^ step];
                 return swapped;
+            case SystemId.GameBoy:
+                return data.AsSpan(0x104).StartsWith((ReadOnlySpan<byte>)[0xCE, 0xED, 0x66, 0x66]) ? data : null;
+            case SystemId.Gba:
+                return data[0xB2] == 0x96 ? data : null;
+            case SystemId.Ds:
+                return Crc16(data.AsSpan(0, 0x15E)) == BitConverter.ToUInt16(data, 0x15E) ? data : null;
             default: return data;
         }
     }
@@ -152,8 +180,20 @@ public static class RomIdentifier
         return new RomIdentity(SystemId.Psp, MakeId(SystemId.Psp, [.. start, .. BitConverter.GetBytes(file.Length)]), serial.Length > 0 ? [serial] : [], info?.Title, info?.IconPng);
     }
 
-    private static string MakeId(SystemId system, byte[] content) =>
+    internal static string MakeId(SystemId system, byte[] content) =>
         $"{system.ToString().ToLowerInvariant()}-{Convert.ToHexStringLower(SHA1.HashData(content))[..20]}";
+
+    /// <summary>The checksum in a Nintendo DS header.</summary>
+    private static ushort Crc16(ReadOnlySpan<byte> data)
+    {
+        int crc = 0xFFFF;
+        foreach (byte b in data)
+        {
+            crc ^= b;
+            for (int bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? crc >> 1 ^ 0xA001 : crc >> 1;
+        }
+        return (ushort)crc;
+    }
 
     private static string Crc(ReadOnlySpan<byte> data)
     {

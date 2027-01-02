@@ -11,7 +11,7 @@ One Windows app that holds a person's NES, SNES, N64, PSP and Genesis games and 
 
 ## Non-goals
 - Finding or downloading games or BIOS files.
-- Play over the internet (playing together nearby was added on 2027-01-02, see below); systems other than these five.
+- Play over the internet (playing together nearby was added on 2027-01-02, see below); systems not listed under Engines.
 
 ## Anti-goals
 - A crash in a game must never take down the library or lose a save.
@@ -27,10 +27,16 @@ One Windows app that holds a person's NES, SNES, N64, PSP and Genesis games and 
 |---|---|---|
 | NES, SNES, Genesis, N64 | ares v148 (ISC) | .nes .unf / .sfc .smc / .md .gen .smd .bin / .z64 .n64 .v64 |
 | PSP | PPSSPP v2.0.2 (GPL 2.0 or later) | .iso .cso .pbp .elf |
+| Game Boy, Game Boy Color, GBA | mGBA 0.10.5 (MPL 2.0) | .gb .gbc .gba |
+| Nintendo DS | melonDS 1.1 (GPL 3.0 or later) | .nds |
+| PlayStation | PCSX-ReARMed (GPL 2.0 or later) | .cue .chd .iso .pbp |
+| Saturn | Ymir 0.4.3 (GPL 3.0), with a BIOS of our own (`native/ymir/bios`) | .cue .chd .iso |
+| Dreamcast | Flycast 2.7 (GPL 2.0 or later), needs Vulkan | .gdi .cdi .chd .cue |
+| GameCube | Dolphin 2612 (GPL 2.0 or later), Vulkan or Direct3D 11 | .iso .gcm .rvz .gcz .ciso |
 
-Both are pinned git submodules. Each is wrapped in a small native library of ours with the same plain C interface, `richemu_core.h`, so the C# side has one engine host. Changes to upstream code are kept as small patch files in `native/patches`.
+The last seven systems were added after the first version. All engines are pinned git submodules. Each is wrapped in a small native library of ours with the same plain C interface, `richemu_core.h`, so the C# side has one engine host. Changes to upstream code are kept as small patch files in `native/patches`.
 
-N64 uses ares's Vulkan renderer and needs current graphics drivers. ares calls its N64 support experimental in places, so some games will have problems. No firmware files are needed for the cartridge systems or the PSP.
+N64 uses ares's Vulkan renderer and needs current graphics drivers. ares calls its N64 support experimental in places, so some games will have problems. No console needs a BIOS file: where the engine has no replacement for it, RichEMU brings one (the Saturn). People can still supply the real one. Engines added later draw without a window of their own and copy each picture to memory, like the first two.
 
 Because PPSSPP is GPL, anyone who is given the app must also be able to get its source.
 

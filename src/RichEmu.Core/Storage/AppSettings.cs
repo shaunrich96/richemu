@@ -15,6 +15,8 @@ public sealed record AppSettings
     /// <summary>1, 2 or 4 times the console's own resolution.</summary>
     public int N64Scale { get; init; } = 2;
     public int PspScale { get; init; } = 2;
+    public int DreamcastScale { get; init; } = 2;
+    public int GameCubeScale { get; init; } = 2;
     /// <summary>Draws SNES pictures dot by dot. About three times slower, and only a handful of games look different.</summary>
     public bool SnesAccurate { get; init; }
     /// <summary>A few early Genesis games misbehave with the 6-button pad.</summary>
@@ -56,8 +58,12 @@ public sealed class AppPaths(string root)
     public string Account => Path.Combine(Root, "account.bin");
     /// <summary>The PSP's memory stick, where its games keep their saves.</summary>
     public string PspMemoryStick => Path.Combine(Root, "psp");
+    /// <summary>Other files that engines keep for themselves. Saves are not among them.</summary>
+    public string EngineFiles => Path.Combine(Root, "engines");
     /// <summary>Copies of games that an engine needs in a different form.</summary>
     public string Cache => Path.Combine(Root, "cache");
+    /// <summary>System files of the consoles that can't start without them. The person puts them here.</summary>
+    public string Bios => Path.Combine(Root, "bios");
     /// <summary>A newer version's installer, waiting to be run.</summary>
     public string Updates => Path.Combine(Root, "updates");
     public string Badges => Path.Combine(Root, "badges");

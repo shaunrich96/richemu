@@ -29,7 +29,7 @@ public static unsafe class ControlsHost
             var toasts = new List<Toast>();
             var controls = new ControlsMenu(new MappingStore(paths.Controls), pads, menu, navigator, script,
                 (title, text) => toasts.Add(new Toast(title, text, null, clock.Elapsed + TimeSpan.FromSeconds(4))));
-            menu.Open(() => new MenuPage("Controls", [.. Enum.GetValues<SystemId>().Select(system => new MenuItem(ControlNames.Of(system))
+            menu.Open(() => new MenuPage("Controls", [.. Enum.GetValues<SystemId>().Where(system => system != SystemId.Xbox).Select(system => new MenuItem(ControlNames.Of(system))
             {
                 Select = () => { controls.System = system; menu.Open(controls.Page); },
             })]) { Hint = "Choose a console     B Close" });

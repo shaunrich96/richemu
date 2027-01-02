@@ -1,6 +1,6 @@
 namespace RichEmu.Core;
 
-public enum SystemId { Nes, Snes, Genesis, N64, Psp }
+public enum SystemId { Nes, Snes, Genesis, N64, Psp, GameBoy, GameBoyColor, Gba, Ds, Ps1, Saturn, Dreamcast, GameCube, Xbox }
 
 /// <summary>Every button on the consoles' pads. Values match rich_button in richemu_core.h.</summary>
 public enum EmuButton

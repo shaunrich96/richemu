@@ -36,49 +36,19 @@ public static class PspFiles
 
     private static PspInfo ReadPbp(Stream file)
     {
-        var header = ReadAt(file, 0, 40);
+        var header = DiscImage.ReadAt(file, 0, 40);
         long Offset(int i) => BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(8 + i * 4));
-        var sfo = ParseSfo(ReadAt(file, Offset(0), (int)(Offset(1) - Offset(0))));
+        var sfo = ParseSfo(DiscImage.ReadAt(file, Offset(0), (int)(Offset(1) - Offset(0))));
         int iconSize = (int)(Offset(2) - Offset(1));
-        return new PspInfo(sfo.GetValueOrDefault("DISC_ID"), sfo.GetValueOrDefault("TITLE"), iconSize > 0 ? ReadAt(file, Offset(1), iconSize) : null);
+        return new PspInfo(sfo.GetValueOrDefault("DISC_ID"), sfo.GetValueOrDefault("TITLE"), iconSize > 0 ? DiscImage.ReadAt(file, Offset(1), iconSize) : null);
     }
 
     private static PspInfo? ReadDisc(Stream disc)
     {
-        const int sector = 2048;
-        if (disc.Length < 17 * sector) return null;
-        var volume = ReadAt(disc, 16 * sector, sector);
-        if (!volume.AsSpan(1, 5).SequenceEqual("CD001"u8)) return null;
-        var root = Extent(volume.AsSpan(156));
-
-        byte[]? File(params string[] path)
-        {
-            var (at, size) = root;
-            foreach (string name in path)
-            {
-                var directory = ReadAt(disc, (long)at * sector, size);
-                (uint, int)? next = null;
-                for (int i = 0; i < directory.Length;)
-                {
-                    int length = directory[i];
-                    if (length == 0) { i = (i / sector + 1) * sector; continue; } // entries never cross sectors
-                    string entry = Encoding.ASCII.GetString(directory, i + 33, directory[i + 32]).Split(';')[0];
-                    if (entry.Equals(name, StringComparison.OrdinalIgnoreCase)) { next = Extent(directory.AsSpan(i)); break; }
-                    i += length;
-                }
-                if (next is null) return null;
-                (at, size) = next.Value;
-            }
-            return ReadAt(disc, (long)at * sector, size);
-        }
-
-        if (File("PSP_GAME", "PARAM.SFO") is not { } data) return null;
+        if (DiscImage.ReadFile(disc, "PSP_GAME", "PARAM.SFO") is not { } data) return null;
         var sfo = ParseSfo(data);
-        return new PspInfo(sfo.GetValueOrDefault("DISC_ID"), sfo.GetValueOrDefault("TITLE"), File("PSP_GAME", "ICON0.PNG"));
+        return new PspInfo(sfo.GetValueOrDefault("DISC_ID"), sfo.GetValueOrDefault("TITLE"), DiscImage.ReadFile(disc, "PSP_GAME", "ICON0.PNG"));
     }
-
-    private static (uint At, int Size) Extent(ReadOnlySpan<byte> record) =>
-        (BinaryPrimitives.ReadUInt32LittleEndian(record[2..]), checked((int)BinaryPrimitives.ReadUInt32LittleEndian(record[10..])));
 
     private static Dictionary<string, string> ParseSfo(byte[] data)
     {
@@ -98,15 +68,6 @@ public static class PspFiles
         return result;
     }
 
-    private static byte[] ReadAt(Stream stream, long at, int length)
-    {
-        if (at < 0 || length < 0 || at + length > stream.Length || length > 16 << 20) throw new InvalidDataException("Damaged file");
-        var data = new byte[length];
-        stream.Position = at;
-        stream.ReadExactly(data);
-        return data;
-    }
-
     /// <summary>A read-only view of a compressed disc image.</summary>
     private sealed class CsoStream : Stream
     {
@@ -119,12 +80,12 @@ public static class PspFiles
         public CsoStream(Stream file)
         {
             _file = file;
-            var header = ReadAt(file, 0, 24);
+            var header = DiscImage.ReadAt(file, 0, 24);
             Length = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(8));
             _blockSize = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(16));
             _shift = header[21];
             if (_blockSize is < 512 or > 1 << 20 || Length <= 0 || Length > 1L << 40) throw new InvalidDataException("Damaged CSO");
-            var index = ReadAt(file, 24, checked((int)((Length + _blockSize - 1) / _blockSize + 1) * 4));
+            var index = DiscImage.ReadAt(file, 24, checked((int)((Length + _blockSize - 1) / _blockSize + 1) * 4));
             _index = new uint[index.Length / 4];
             for (int i = 0; i < _index.Length; i++) _index[i] = BinaryPrimitives.ReadUInt32LittleEndian(index.AsSpan(i * 4));
             _block = new byte[_blockSize];
@@ -137,7 +98,7 @@ public static class PspFiles
             if (number != _cached)
             {
                 long start = (long)(_index[number] & 0x7FFFFFFF) << _shift, end = (long)(_index[number + 1] & 0x7FFFFFFF) << _shift;
-                var raw = ReadAt(_file, start, checked((int)(end - start)));
+                var raw = DiscImage.ReadAt(_file, start, checked((int)(end - start)));
                 Array.Clear(_block);
                 if ((_index[number] & 0x80000000) != 0) raw.AsSpan(0, Math.Min(raw.Length, _blockSize)).CopyTo(_block);
                 else using (var inflate = new DeflateStream(new MemoryStream(raw), CompressionMode.Decompress)) inflate.ReadAtLeast(_block, _blockSize, false);

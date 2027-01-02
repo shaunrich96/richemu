@@ -96,7 +96,9 @@ API int ra_user(const char** name, const char** token, uint32_t* score, const ch
 }
 
 API void ra_load(int id, int system, const char* path, const uint8_t* data, size_t size) {
-  static const uint32_t consoles[] = {RC_CONSOLE_NINTENDO, RC_CONSOLE_SUPER_NINTENDO, RC_CONSOLE_MEGA_DRIVE, RC_CONSOLE_NINTENDO_64, RC_CONSOLE_PSP};
+  static const uint32_t consoles[] = {RC_CONSOLE_NINTENDO, RC_CONSOLE_SUPER_NINTENDO, RC_CONSOLE_MEGA_DRIVE, RC_CONSOLE_NINTENDO_64, RC_CONSOLE_PSP,
+    RC_CONSOLE_GAMEBOY, RC_CONSOLE_GAMEBOY_COLOR, RC_CONSOLE_GAMEBOY_ADVANCE, RC_CONSOLE_NINTENDO_DS, RC_CONSOLE_PLAYSTATION,
+    RC_CONSOLE_SATURN, RC_CONSOLE_DREAMCAST, RC_CONSOLE_GAMECUBE, RC_CONSOLE_XBOX};
   rc_client_begin_identify_and_load_game(client, consoles[system], path, data, size, finished, (void*)(intptr_t)id);
 }
 API void ra_unload(void) { rc_client_unload_game(client); }

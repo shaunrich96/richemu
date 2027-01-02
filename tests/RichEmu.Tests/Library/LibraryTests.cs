@@ -80,6 +80,34 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(Identify(_roms, "a.md", rom).Id, Identify(_roms, "b.smd", smd).Id);
     }
 
+    [Theory, InlineData(SystemId.GameBoy), InlineData(SystemId.GameBoyColor), InlineData(SystemId.Gba), InlineData(SystemId.Ds)]
+    public void Handheld_games_are_recognized_and_unzipped_for_their_engine(SystemId system)
+    {
+        var rom = TestRom.For(system);
+        string name = "Game" + (rom.Extension == ".gbc" ? ".gb" : rom.Extension); // the contents decide, not the name
+        var plain = Identify(_roms, name, rom.Data);
+        Assert.Equal(system, plain.System);
+        var zip = new MemoryStream();
+        using (var archive = new System.IO.Compression.ZipArchive(zip, System.IO.Compression.ZipArchiveMode.Create, true))
+        using (var entry = archive.CreateEntry(name).Open()) entry.Write(rom.Data);
+        string path = _roms.File("Game.zip", zip.ToArray());
+        Assert.Equal(plain.Id, RomIdentifier.Identify(path)!.Id);
+        string file = RomIdentifier.ForEngine(path, system, plain.Id, Path.Combine(_roms.Path, "cache"));
+        Assert.Equal(rom.Data, File.ReadAllBytes(file));
+        var damaged = rom.Data.ToArray();
+        foreach (int i in new[] { 0x104, 0xB2, 0x15E }) damaged[i] ^= 0xFF;
+        Assert.Null(RomIdentifier.Identify(_roms.File("bad" + rom.Extension, damaged)));
+    }
+
+    [Theory, InlineData(SystemId.Ds, "AMCE", "Mario Kart DS"), InlineData(SystemId.Ps1, "SCUS94900", "Crash Bandicoot"),
+        InlineData(SystemId.GameCube, "GZLE", "The Legend of Zelda: The Wind Waker"), InlineData(SystemId.Xbox, "MS004", "Halo: Combat Evolved")]
+    public void Games_are_found_by_serial(SystemId system, string serial, string title)
+    {
+        var facts = GameDatabase.Find(system, [serial])!;
+        Assert.Equal(title, GameDatabase.DisplayTitle(facts.Name));
+        Assert.Contains("USA", facts.Region);
+    }
+
     [Fact]
     public void Psp_games_give_their_serial_title_and_icon()
     {

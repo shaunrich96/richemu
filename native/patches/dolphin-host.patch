@@ -1,0 +1,220 @@
+--- a/Source/Core/CMakeLists.txt
++++ b/Source/Core/CMakeLists.txt
+@@ -108,3 +108,5 @@
+       "${DOLPHIN_MAC_BUNDLE}")
+   endif()
+ endif()
++
++add_subdirectory(${RICHEMU_NATIVE_DIR}/dolphin richemu)
+--- a/Source/Core/AudioCommon/NullSoundStream.cpp
++++ b/Source/Core/AudioCommon/NullSoundStream.cpp
+@@ -5,8 +5,8 @@
+ 
+ bool NullSound::Init()
+ {
+-  // Make Mixer aware that audio output is disabled.
+-  GetMixer()->SetSampleRate(0);
++  // RichEMU reads the sound from the mixer itself.
++  GetMixer()->SetSampleRate(48000);
+ 
+   return true;
+ }
+--- a/Source/Core/Common/FileUtil.cpp
++++ b/Source/Core/Common/FileUtil.cpp
+@@ -762,7 +762,7 @@
+   return PathToString(StringToPath(GetExePath()).parent_path());
+ }
+ 
+-static std::string CreateSysDirectoryPath()
++[[maybe_unused]] static std::string CreateSysDirectoryPath()
+ {
+ #define SYS_FOLDER_NAME "Sys"
+ #if defined __APPLE__
+@@ -791,9 +791,10 @@
+   return sys_directory;
+ }
+ 
++std::string RichEmuSysDirectory();
+ const std::string& GetSysDirectory()
+ {
+-  static const std::string sys_directory = CreateSysDirectoryPath();
++  static const std::string sys_directory = RichEmuSysDirectory();
+   return sys_directory;
+ }
+ 
+--- a/Source/Core/Core/Core.cpp
++++ b/Source/Core/Core/Core.cpp
+@@ -533,8 +533,7 @@
+ 
+   // Switch the window used for inputs to the render window. This way, the cursor position
+   // is relative to the render window, instead of the main window.
+-  ASSERT(g_controller_interface.IsInit());
+-  g_controller_interface.ChangeWindow(wsi.render_window);
++  // RichEMU reads the controllers, so the controller interface is never started.
+ 
+   Pad::LoadConfig();
+   Pad::LoadGBAConfig();
+@@ -870,8 +869,10 @@
+ }
+ 
+ // Called from VideoInterface::Update (CPU thread) at emulated field boundaries
++void RichEmuField();
+ void Callback_NewField(Core::System& system)
+ {
++  RichEmuField();
+   if (s_frame_step)
+   {
+     // To ensure that s_stop_frame_step is up to date, wait for the GPU thread queue to empty,
+--- a/Source/Core/Core/HW/GCPad.cpp
++++ b/Source/Core/Core/HW/GCPad.cpp
+@@ -53,9 +53,12 @@
+   return !s_config.ControllersNeedToBeCreated();
+ }
+ 
++GCPadStatus RichEmuStatus(int pad_num);
++void RichEmuRumble(int pad_num, double strength);
++
+ GCPadStatus GetStatus(int pad_num)
+ {
+-  return static_cast<GCPad*>(s_config.GetController(pad_num))->GetInput();
++  return RichEmuStatus(pad_num);
+ }
+ 
+ ControllerEmu::ControlGroup* GetGroup(int pad_num, PadGroup group)
+@@ -65,12 +68,12 @@
+ 
+ void Rumble(const int pad_num, const ControlState strength)
+ {
+-  static_cast<GCPad*>(s_config.GetController(pad_num))->SetOutput(strength);
++  RichEmuRumble(pad_num, strength);
+ }
+ 
+ void ResetRumble(const int pad_num)
+ {
+-  static_cast<GCPad*>(s_config.GetController(pad_num))->SetOutput(0.0);
++  RichEmuRumble(pad_num, 0.0);
+ }
+ 
+ bool GetMicButton(const int pad_num)
+--- a/Source/Core/Core/HW/GCMemcard/GCMemcardRaw.cpp
++++ b/Source/Core/Core/HW/GCMemcard/GCMemcardRaw.cpp
+@@ -35,6 +35,9 @@
+ #define SIZE_TO_Mb (1024 * 8 * 16)
+ #define MC_HDR_SIZE 0xA000
+ 
++// Hands the contents of a memory card to RichEMU, which stores them; null when the card goes away.
++void RichEmuCard(ExpansionInterface::Slot slot, u8* data, u32 size);
++
+ MemoryCard::MemoryCard(std::string filename, ExpansionInterface::Slot card_slot, u16 size_mbits)
+     : MemoryCardBase(card_slot, size_mbits), m_filename(std::move(filename))
+ {
+@@ -75,6 +78,8 @@
+     INFO_LOG_FMT(EXPANSIONINTERFACE, "No memory card found. A new one was created instead.");
+   }
+ 
++  RichEmuCard(card_slot, m_memcard_data.get(), m_memory_card_size);
++
+   // Class members (including inherited ones) have now been initialized, so
+   // it's safe to startup the flush thread (which reads them).
+   m_flush_buffer = std::make_unique<u8[]>(m_memory_card_size);
+@@ -83,6 +88,7 @@
+ 
+ MemoryCard::~MemoryCard()
+ {
++  RichEmuCard(m_card_slot, nullptr, 0);
+   if (m_flush_thread.joinable())
+   {
+     m_flush_trigger.Set();
+--- a/Source/Core/Core/State.cpp
++++ b/Source/Core/Core/State.cpp
+@@ -260,6 +260,17 @@
+   return 0;
+ }
+ 
++// The same without files, for RichEMU. Call on the CPU thread.
++std::size_t RichEmuSave(Core::System& system, Common::UniqueBuffer<u8>& buffer)
++{
++  return SaveToBuffer(system, buffer);
++}
++
++bool RichEmuLoad(Core::System& system, std::span<u8> buffer)
++{
++  return LoadFromBuffer(system, buffer);
++}
++
+ namespace
+ {
+ struct SlotWithTimestamp
+--- a/Source/Core/VideoCommon/FrameDumper.cpp
++++ b/Source/Core/VideoCommon/FrameDumper.cpp
+@@ -38,6 +38,8 @@
+   ShutdownFrameDumping();
+ }
+ 
++void RichEmuPicture(const u8* data, int width, int height, int stride);
++
+ void FrameDumper::DumpCurrentFrame(const AbstractTexture* src_texture,
+                                    const MathUtil::Rectangle<int>& src_rect,
+                                    const MathUtil::Rectangle<int>& target_rect, u64 ticks,
+@@ -66,8 +68,14 @@
+ 
+   m_frame_dump_readback_texture->CopyFromTexture(src_texture, copy_rect, 0, 0,
+                                                  m_frame_dump_readback_texture->GetRect());
+-  m_last_frame_state = m_ffmpeg_dump.FetchState(ticks, frame_number);
+-  m_frame_dump_needs_flush = true;
++  m_frame_dump_readback_texture->Flush();
++  if (m_frame_dump_readback_texture->Map())
++  {
++    RichEmuPicture(reinterpret_cast<u8*>(m_frame_dump_readback_texture->GetMappedPointer()),
++                   target_width, target_height,
++                   static_cast<int>(m_frame_dump_readback_texture->GetMappedStride()));
++    m_frame_dump_readback_texture->Unmap();
++  }
+ }
+ 
+ bool FrameDumper::CheckFrameDumpRenderTexture(u32 target_width, u32 target_height)
+@@ -352,6 +360,9 @@
+ 
+ bool FrameDumper::IsFrameDumping() const
+ {
++  // RichEMU shows every picture itself.
++  return true;
++
+   if (m_screenshot_request.IsSet())
+     return true;
+ 
+--- a/Source/Core/VideoCommon/Present.cpp
++++ b/Source/Core/VideoCommon/Present.cpp
+@@ -259,8 +259,11 @@
+   m_next_swap_estimated_time = host_time;
+ }
+ 
++void RichEmuAspect(float aspect);
++
+ void Presenter::ProcessFrameDumping(u64 ticks) const
+ {
++  RichEmuAspect(CalculateDrawAspectRatio(false));
+   if (g_frame_dumper->IsFrameDumping() && m_xfb_entry)
+   {
+     MathUtil::Rectangle<int> target_rect;
+--- a/Source/Core/Common/Config/Layer.cpp
++++ b/Source/Core/Common/Config/Layer.cpp
+@@ -28,7 +28,7 @@
+ 
+ Layer::~Layer()
+ {
+-  Save();
++  // RichEMU sets everything each time, and at exit there is no console left to save for.
+ }
+ 
+ bool Layer::Exists(const Location& location) const
+--- a/Source/Core/Core/HW/SI/SI.cpp
++++ b/Source/Core/Core/HW/SI/SI.cpp
+@@ -523,7 +523,6 @@
+   // Update inputs at the rate of SI
+   // Typically 120hz but is variable
+   g_controller_interface.SetCurrentInputChannel(ciface::InputChannel::SerialInterface);
+-  g_controller_interface.UpdateInput();
+ 
+   // Update channels and set the status bit if there's new data
+   for (u32 i = 0; i != MAX_SI_CHANNELS; ++i)

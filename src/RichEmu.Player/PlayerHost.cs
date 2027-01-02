@@ -76,13 +76,16 @@ public sealed unsafe partial class PlayerHost : IDisposable
         var core = (NativeCore)CoreFactory.Create(_game.System);
         core.SetOption("n64_quality", options.N64Scale switch { 1 => "SD", 2 => "HD", _ => "UHD" });
         core.SetOption("psp_scale", _settings.PspScale.ToString());
+        core.SetOption("dreamcast_scale", _settings.DreamcastScale.ToString());
+        core.SetOption("gamecube_scale", _settings.GameCubeScale.ToString());
+        core.SetOption("gamecube_dual_core", "1"); // one game at a time, so it may use more of the processor
         core.SetOption("snes_accurate", options.SnesAccurate ? "true" : "false");
         core.SetOption("genesis_pad", options.GenesisSixButtons ? "6" : "3");
         if (Environment.GetEnvironmentVariable("RICHEMU_TEST_BOOT") == "1") core.SetOption("n64_boot_check", "false");
         bool visiting = request.Coop is { IsHost: false }; // in someone else's game, whose progress is theirs
         byte[] save = visiting ? [] : _saves.Read(_game.Id);
         string file = RomIdentifier.ForEngine(_game.Path, _game.System, _game.Id, request.Paths.Cache);
-        core.Load(file, new CorePaths(CoreFactory.ResourceFolder, request.Paths.PspMemoryStick), save);
+        core.Load(file, new CorePaths(CoreFactory.ResourceFolder, _game.System == SystemId.Psp ? request.Paths.PspMemoryStick : request.Paths.EngineFiles, request.Paths.Bios), save);
         _core = core;
         _autoSaver = new AutoSaver(visiting ? () => [] : _core.GetSave, data => _saves.Write(_game.Id, data), visiting ? [] : save.Length > 0 ? save : _core.GetSave());
         if (request.Coop is null) return;

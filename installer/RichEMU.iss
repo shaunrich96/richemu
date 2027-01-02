@@ -31,7 +31,7 @@ AppMutex=RichEMU-Running
 CloseApplications=yes
 
 [Messages]
-WelcomeLabel2=This installs RichEMU, for playing your NES, SNES, Nintendo 64, Genesis and PSP games.%n%nYou supply your own games.
+WelcomeLabel2=This installs RichEMU, for playing games from Nintendo, Sega and Sony consoles and handhelds.%n%nYou supply your own games.
 FinishedLabel=RichEMU is installed. Open it and choose the folder that holds your games.
 
 [Tasks]

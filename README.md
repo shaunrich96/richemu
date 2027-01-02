@@ -1,7 +1,18 @@
 # RichEMU
-A Windows app for playing NES, SNES, N64, Genesis and PSP games, built on ares and PPSSPP.
+A Windows app for playing your games from these systems:
 
-You supply your own games. See `docs/superpowers/specs` for the design.
+| System | Runs on |
+|---|---|
+| NES, SNES, Genesis, Nintendo 64 | ares |
+| Game Boy, Game Boy Color, Game Boy Advance | mGBA |
+| Nintendo DS | melonDS |
+| GameCube | Dolphin |
+| PlayStation | PCSX-ReARMed |
+| PSP | PPSSPP |
+| Sega Saturn | Ymir |
+| Dreamcast | Flycast |
+
+You supply your own games. No console needs a BIOS file; a real one can be put in the BIOS folder that Settings opens, for games that don't work well without it. See `docs/superpowers/specs` for the design.
 
 ## Playing together
 Up to two people (NES, SNES, Genesis) or four (Nintendo 64) can play one game, each on their own device. One person picks a game and chooses

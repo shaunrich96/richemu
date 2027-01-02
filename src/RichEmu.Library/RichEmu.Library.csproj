@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RichEmu.Core\RichEmu.Core.csproj" />
+    <ProjectReference Include="..\RichEmu.Native\RichEmu.Native.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -13,6 +13,7 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
         public readonly bool[] Buttons = new bool[Controls.Length];
         public readonly TimeSpan?[] HeldSince = new TimeSpan?[Controls.Length];
         public (short X, short Y) Stick;
+        public readonly short[] Axes = new short[Enum.GetValues<EmuAxis>().Length];
         public TimeSpan? PauseSince;
         public bool PauseFired, GuideWasDown;
     }
@@ -24,6 +25,7 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
 
     public bool Button(int player, EmuButton button) => _states[player].Buttons[(int)button];
     public (short X, short Y) Stick(int player) => _states[player].Stick;
+    public short Axis(int player, EmuAxis axis) => _states[player].Axes[(int)axis];
 
     /// <summary>Call once at the start of each frame, before any player's update.</summary>
     public void BeginFrame() => PauseRequested = false;
@@ -60,6 +62,10 @@ public sealed class InputMapper(Func<int, MappingProfile> profiles) : IInputStat
         float Direction(EmuControl control) => profile[control].Select(Amount).DefaultIfEmpty(0).Max();
         state.Stick = (ToShort(Direction(EmuControl.StickRight) - Direction(EmuControl.StickLeft)),
                        ToShort(Direction(EmuControl.StickDown) - Direction(EmuControl.StickUp)));
+        state.Axes[(int)EmuAxis.RightX] = ToShort(Direction(EmuControl.RightStickRight) - Direction(EmuControl.RightStickLeft));
+        state.Axes[(int)EmuAxis.RightY] = ToShort(Direction(EmuControl.RightStickDown) - Direction(EmuControl.RightStickUp));
+        state.Axes[(int)EmuAxis.LeftTrigger] = ToShort(Direction(EmuControl.L));
+        state.Axes[(int)EmuAxis.RightTrigger] = ToShort(Direction(EmuControl.R));
 
         // A single key or button pauses at once; a combination must be held, as its buttons are also used in games.
         UpdatePause(state, settings.PauseChord.All(IsDown), settings.PauseChord.Count == 1 ? TimeSpan.Zero : PauseHold, pad[PadButton.Guide], now);

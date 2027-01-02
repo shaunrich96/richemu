@@ -18,6 +18,9 @@ public sealed partial class MetadataService : IDisposable
     {
         [SystemId.Nes] = "Nintendo - Nintendo Entertainment System", [SystemId.Snes] = "Nintendo - Super Nintendo Entertainment System",
         [SystemId.Genesis] = "Sega - Mega Drive - Genesis", [SystemId.N64] = "Nintendo - Nintendo 64", [SystemId.Psp] = "Sony - PlayStation Portable",
+        [SystemId.GameBoy] = "Nintendo - Game Boy", [SystemId.GameBoyColor] = "Nintendo - Game Boy Color", [SystemId.Gba] = "Nintendo - Game Boy Advance",
+        [SystemId.Ds] = "Nintendo - Nintendo DS", [SystemId.Ps1] = "Sony - PlayStation", [SystemId.Saturn] = "Sega - Saturn",
+        [SystemId.Dreamcast] = "Sega - Dreamcast", [SystemId.GameCube] = "Nintendo - GameCube", [SystemId.Xbox] = "Microsoft - Xbox",
     };
     private static readonly string[] Regions = ["USA", "World", "USA, Europe", "Europe", "Japan, USA", "Japan"];
 

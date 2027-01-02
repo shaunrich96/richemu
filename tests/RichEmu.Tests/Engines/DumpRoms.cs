@@ -7,7 +7,8 @@ public class DumpRoms
     public void Writes_test_programs_when_asked()
     {
         if (Environment.GetEnvironmentVariable("RICHEMU_DUMP_ROMS") is not { } folder) return;
-        foreach (var system in new[] { Core.SystemId.Nes, Core.SystemId.Snes, Core.SystemId.Genesis, Core.SystemId.N64 })
+        foreach (var system in new[] { Core.SystemId.Nes, Core.SystemId.Snes, Core.SystemId.Genesis, Core.SystemId.N64,
+            Core.SystemId.GameBoy, Core.SystemId.GameBoyColor, Core.SystemId.Gba, Core.SystemId.Ds, Core.SystemId.Ps1, Core.SystemId.Saturn, Core.SystemId.Dreamcast, Core.SystemId.GameCube })
         {
             var rom = TestRom.For(system);
             File.WriteAllBytes(Path.Combine(folder, system + rom.Extension), rom.Data);
